@@ -15,6 +15,7 @@ BASE = {
     "point_edge_pt": 0.5, "point_edge_color": "#000000", "replicate_fill": "#ffffff",
     "bar_edge_pt": 1.25, "box_edge_pt": 1.25, "bar_edge_color": "#000000",
     "bar_group_width": 0.72, "bar_slot_gap": 0.15, "bar_replicate_slot": 0.27,
+    "bar_replicate_diameter_pt": 4, "bar_replicate_gap_pt": 1,
     "error_pt": 1, "error_cap_pt": 4, "axis_padding": 0.05, "axis_gap_pt": 9,
     "canvas_pad_pt": 3, "label_pad_pt": 4, "legend": "auto", "legend_location": "best",
     "background": "none", "palette": ["#1b5687", "#dd8728", "#26947a", "#a45069",

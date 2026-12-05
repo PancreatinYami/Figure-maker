@@ -1,12 +1,15 @@
 """Publication figure composition with point-based styling and vector export."""
 
 import math
+from dataclasses import dataclass
 from itertools import cycle
+from typing import Optional
 
 import matplotlib as mpl
 import matplotlib.dates as mdates
 import matplotlib.ticker as mticker
 import numpy as np
+from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.colors import Normalize, TwoSlopeNorm, to_rgb
 from matplotlib.figure import Figure
@@ -19,6 +22,18 @@ from figure_svg import rewrite_svg
 KINDS = {"scatter", "line", "bar", "box", "violin", "heatmap"}
 MARKERS = ("o", "s", "^", "D", "v", "P", "X", "<")
 LINESTYLES = ("-", "--", "-.", ":")
+
+
+@dataclass
+class Swarm:
+    axis: Axes
+    position: float
+    left: float
+    right: float
+    values: list
+    marker: str
+    gid: str
+    bar_clearance_pt: Optional[float] = None
 
 
 def unique(items):
@@ -117,16 +132,25 @@ def fit_layout(fig, axes, style, below=None):
     raise ValueError("Plot margins did not converge at this size; specify a wider or taller artboard")
 
 
-def swarm_positions(ax, x, xlo, xhi, values, diameter):
+def swarm_positions(swarm, diameter):
+    ax, x, values = swarm.axis, swarm.position, swarm.values
     transform = ax.transData
-    px = transform.transform([(xlo, values[0]), (xhi, values[0]), (x, values[0])])[:, 0]
+    px = transform.transform([(swarm.left, values[0]), (swarm.right, values[0]), (x, values[0])])[:, 0]
     low, high = sorted(px[:2])
-    span = diameter * ax.figure.dpi / 72
-    low, high = min(low + span / 2, px[2]), max(high - span / 2, px[2])
+    pixels_per_pt = ax.figure.dpi / 72
+    span = diameter * pixels_per_pt
+    center = px[2]
+    if swarm.bar_clearance_pt is not None:
+        # The first column sits against the bar. Ties can spread to the right.
+        low += (swarm.bar_clearance_pt * pixels_per_pt) + span / 2
+        high = max(low, high - span / 2)
+        center = low
+    else:
+        low, high = min(low + span / 2, center), max(high - span / 2, center)
     offsets = [0]
     for step in range(1, math.ceil((high - low) / span * 2) + 1):
         offsets.extend((step * span / 2, -step * span / 2))
-    candidates = unique(float(np.clip(px[2] + offset, low, high)) for offset in offsets)
+    candidates = unique(float(np.clip(center + offset, low, high)) for offset in offsets)
     placed, locations = [], [0] * len(values)
     for index in sorted(range(len(values)), key=lambda i: values[i]):
         y = transform.transform((x, values[index]))[1]
@@ -186,7 +210,8 @@ def plot_bar(ax, layer, table, x, style, color, marker, gid, slot, swarms):
     usable = slot_width * (1 - style["bar_slot_gap"])
     dot_slot = usable * style["bar_replicate_slot"] if layer.get("replicates") else 0
     bar_width = usable - dot_slot
-    bar_x = np.asarray(x) + offset - dot_slot / 2
+    direction = -1 if ax.xaxis_inverted() else 1
+    bar_x = np.asarray(x) + offset - direction * dot_slot / 2
     bars = ax.bar(bar_x, y, width=bar_width, color=color, edgecolor=style["bar_edge_color"],
                   linewidth=style["bar_edge_pt"], zorder=2)
     set_gid(bars, f"rf-bar-{gid}")
@@ -203,9 +228,11 @@ def plot_bar(ax, layer, table, x, style, color, marker, gid, slot, swarms):
         for position, row in zip(bar_x, zip(*replicates)):
             values = [value for value in row if value is not None]
             if values:
-                start = position + bar_width / 2
-                swarms.append((ax, start + dot_slot / 2, start, start + dot_slot, values, marker,
-                               f"rf-replicate-{gid}-{len(swarms)}"))
+                start = position + direction * bar_width / 2
+                end = start + direction * (dot_slot + (slot_width - usable) / 2)
+                clearance = style["bar_edge_pt"] / 2 + style["bar_replicate_gap_pt"]
+                swarms.append(Swarm(ax, start, start, end, values, marker,
+                                    f"rf-replicate-{gid}-{len(swarms)}", clearance))
                 ax.update_datalim([(position, value) for value in values])
                 ax.autoscale_view()
     return Patch(facecolor=color, edgecolor=style["bar_edge_color"], linewidth=style["bar_edge_pt"])
@@ -241,8 +268,8 @@ def plot_distribution(ax, layer, table, x, style, color, marker, gid, swarms):
             outliers = [value for value in values if value < lo - span or value > hi + span]
             for shape, observations in ((marker, normal), (style["outlier_marker"], outliers)):
                 if observations:
-                    swarms.append((ax, position, position - width / 2, position + width / 2,
-                                   observations, shape, f"rf-replicate-{key}-{len(swarms)}"))
+                    swarms.append(Swarm(ax, position, position - width / 2, position + width / 2,
+                                        observations, shape, f"rf-replicate-{key}-{len(swarms)}"))
             ax.update_datalim([(position, value) for value in values])
             ax.autoscale_view()
         else:
@@ -261,8 +288,8 @@ def plot_distribution(ax, layer, table, x, style, color, marker, gid, swarms):
             point_artist(ax, [position], [median], "o", style["point_diameter_pt"], "white", "black",
                          style["point_edge_pt"], f"rf-median-{key}")
             if layer.get("show_points"):
-                swarms.append((ax, position, position - width / 2, position + width / 2, values, marker,
-                               f"rf-replicate-{key}"))
+                swarms.append(Swarm(ax, position, position - width / 2, position + width / 2, values, marker,
+                                    f"rf-replicate-{key}"))
     return Patch(facecolor=color, edgecolor=style["bar_edge_color"])
 
 
@@ -376,11 +403,12 @@ def render_cartesian(fig, figure, tables, default_source, style):
                                      fontsize=style["legend_font_pt"], frameon=False)
         set_gid(legend.get_texts(), "rf-legend")
     fit_layout(fig, axes, style, legend if below else None)
-    for ax, position, low, high, values, marker, gid in swarms:
-        diameter = style["replicate_diameter_pt"]
-        xs = swarm_positions(ax, position, low, high, values, diameter + style["point_edge_pt"])
-        point_artist(ax, xs, values, marker, diameter, style["replicate_fill"], style["point_edge_color"],
-                     style["point_edge_pt"], gid)
+    for swarm in swarms:
+        diameter = (style["bar_replicate_diameter_pt"] if swarm.bar_clearance_pt is not None
+                    else style["replicate_diameter_pt"])
+        xs = swarm_positions(swarm, diameter + style["point_edge_pt"])
+        point_artist(swarm.axis, xs, swarm.values, swarm.marker, diameter, style["replicate_fill"],
+                     style["point_edge_color"], style["point_edge_pt"], swarm.gid)
     for line in overlay_lines:
         # Keep its scale and clipping while drawing it above bars on every Y axis.
         line.remove()

@@ -1,5 +1,6 @@
 import json
 import math
+import re
 import shutil
 import sys
 import tempfile
@@ -91,6 +92,18 @@ class ResearchFigureTests(unittest.TestCase):
         self.assertEqual(rows[1][8], rows[2][8])
         self.assertTrue(all(row[9] == "ok" for row in rows[1:]))
         tree = ET.parse(svg)
+        first_bar = next(node for node in tree.iter() if node.get("id", "").startswith("rf-bar-"))
+        outline = first_bar.find(tag("path")).get("d")
+        right_edge = max(float(value) for value in re.findall(r"-?\d+(?:\.\d+)?", outline)[::2])
+        first_dots = next(node for node in tree.iter() if node.get("id", "").startswith("rf-replicate-"))
+        points = [node for node in first_dots.iter(tag("path")) if node.get("transform")]
+        self.assertEqual(len(points), 4)
+        radius = float(points[0].get("d").split()[2])
+        self.assertEqual(radius * 2, BASE["bar_replicate_diameter_pt"])
+        centers = [float(point.get("transform").split("(")[1].split()[0]) for point in points]
+        gap = min(centers) - radius - BASE["point_edge_pt"] / 2 - right_edge - BASE["bar_edge_pt"] / 2
+        self.assertAlmostEqual(gap, BASE["bar_replicate_gap_pt"], places=5)
+        self.assertGreater(max(centers), min(centers))
         changes_made = 0
         for node in tree.getroot().iter():
             if node.get("id", "").startswith("rf-bar-"):
