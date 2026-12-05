@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Run a saved research figure or recover style settings from an SVG edit."""
+
+import argparse
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+
+# Prefer the caller's cache policy. A user cache may be read-only in Codex.
+if not os.environ.get("MPLCONFIGDIR"):
+    cache_dir = Path(tempfile.gettempdir()) / f"research-figure-mpl-{os.getuid()}"
+    cache_dir.mkdir(mode=0o700, exist_ok=True)
+    os.environ["MPLCONFIGDIR"] = str(cache_dir)
+
+from figure_data import read_table
+from figure_plot import render_figure
+from figure_stats import run_tests, write_results
+from figure_style import read_style, resolve_style, size_mm, style_path
+from figure_svg import learn_overrides
+
+
+def read_json(path):
+    return Path(path).read_text(encoding="utf-8")
+
+
+def dump_json(path, value):
+    Path(path).write_text(json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + "\n",
+                          encoding="utf-8")
+
+
+def chart_kind(layers):
+    kinds = {layer["kind"] for layer in layers}
+    if kinds == {"bar", "line"}:
+        return "line-bar"
+    if kinds == {"bar"} and any(layer.get("replicates") or layer.get("replicate_data") for layer in layers):
+        return "bar-scatter"
+    return layers[0]["kind"] if layers else "bar"
+
+
+def run_plot(args):
+    recipe = json.loads(read_json(args.recipe))
+    base = Path(args.recipe).resolve().parent
+    sources = recipe["sources"]
+    default_source = recipe.get("default_source", next(iter(sources)))
+    for override in args.data:
+        source, separator, filename = override.partition("=")
+        if separator:
+            sources[source]["file"] = str(Path(filename).resolve())
+        else:
+            previous = (base / sources[default_source]["file"]).resolve()
+            for selection in sources.values():
+                if (base / selection["file"]).resolve() == previous:
+                    selection["file"] = str(Path(source).resolve())
+    tables = {name: read_table(spec, base) for name, spec in sources.items()}
+    figure = recipe["figure"]
+    style = resolve_style(recipe, chart_kind(figure["layers"]), refresh=args.refresh_style)
+    size = size_mm(figure.get("size", "standard"))
+    for index, previous in enumerate((args.match_width, args.match_height)):
+        if previous:
+            size[index] = size_mm(json.loads(read_json(previous))["figure"]["size"])[index]
+
+    output = Path(args.output).resolve()
+    if output.suffix.lower() != ".svg":
+        raise ValueError("--output must be an .svg file")
+    settings = output.with_suffix(".settings.json")
+    analysis = recipe.get("analysis", [])
+    stats_output = Path(args.stats_output).resolve() if args.stats_output else (
+        output.with_suffix(".stats.xlsx") if analysis else None)
+    if stats_output and stats_output.suffix.lower() != ".xlsx":
+        raise ValueError("--stats-output must be an .xlsx file")
+    input_files = {(base / source["file"]).resolve() for source in sources.values()}
+    destinations = [output, settings, *([stats_output] if stats_output else [])]
+    if input_files.intersection(destinations) or Path(args.recipe).resolve() in (output, stats_output):
+        raise ValueError("Choose output files apart from the source data and recipe")
+    results, descriptives = run_tests(tables, analysis, default_source)
+    recipe["resolved_style"] = style
+    figure["size"] = size
+    for source in sources.values():
+        source["file"] = os.path.relpath((base / source["file"]).resolve(), output.parent)
+    for destination in destinations:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+    # Prepare every result before replacing any existing output.
+    staged = []
+    try:
+        for destination in destinations:
+            with tempfile.NamedTemporaryFile(prefix=f".{destination.stem}-", suffix=destination.suffix,
+                                             dir=destination.parent, delete=False) as handle:
+                staged.append(Path(handle.name))
+        render_figure(figure, tables, default_source, style, size, staged[0])
+        dump_json(staged[1], recipe)
+        if stats_output:
+            write_results(staged[2], tables, analysis, results, descriptives)
+        for temporary, destination in zip(staged, destinations):
+            temporary.replace(destination)
+            print(destination)
+    finally:
+        for temporary in staged:
+            temporary.unlink(missing_ok=True)
+    for row in results:
+        if row["status"] != "ok":
+            print(f"{row['name']}: {row['status']} — {row['detail']}", file=sys.stderr)
+
+
+def run_learn(args):
+    changes, review, matched = learn_overrides(args.original, args.edited)
+    colors = {}
+    for key in list(changes):
+        if key.startswith("series:"):
+            colors[bytes.fromhex(key.split(":", 1)[1]).decode("utf-8")] = changes.pop(key)
+    if colors:
+        changes["series_colors"] = colors
+    print(json.dumps({"matched_objects": matched, "proposed_style": changes, "review": review},
+                     indent=2, ensure_ascii=False))
+    if args.apply:
+        if review:
+            raise ValueError("Review mixed changes and save the confirmed settings as a style JSON")
+        if not changes:
+            raise ValueError("No repeatable supported style changes were found")
+        target = style_path(args.scope, args.name)
+        before = read_style(target) if target.exists() else {}
+        combined = dict(before)
+        for key, value in changes.items():
+            combined[key] = {**before.get(key, {}), **value} if isinstance(value, dict) else value
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".json", delete=False) as handle:
+            temporary = Path(handle.name)
+        try:
+            dump_json(temporary, combined)
+            temporary.replace(target)
+        finally:
+            temporary.unlink(missing_ok=True)
+        print(target)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    actions = parser.add_subparsers(dest="action", required=True)
+    plot = actions.add_parser("plot", help="Render a recipe")
+    plot.add_argument("recipe")
+    plot.add_argument("--output", required=True, help="Editable SVG output path")
+    plot.add_argument("--stats-output", help="Optional path for an Excel results workbook")
+    plot.add_argument("--data", action="append", default=[], metavar="[SOURCE=]FILE")
+    plot.add_argument("--match-width", metavar="SETTINGS")
+    plot.add_argument("--match-height", metavar="SETTINGS")
+    plot.add_argument("--refresh-style", action="store_true")
+    plot.set_defaults(run=run_plot)
+    learn = actions.add_parser("learn", help="Compare original and edited SVG artwork")
+    learn.add_argument("original")
+    learn.add_argument("edited")
+    learn.add_argument("--apply", action="store_true")
+    learn.add_argument("--scope", choices=("personal", "paper"), default="personal")
+    learn.add_argument("--name", default="edited")
+    learn.set_defaults(run=run_learn)
+    args = parser.parse_args()
+    try:
+        args.run(args)
+    except (OSError, TypeError, KeyError, ValueError, IndexError) as error:
+        parser.exit(2, f"research-figure: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

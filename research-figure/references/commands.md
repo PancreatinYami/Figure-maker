@@ -1,0 +1,97 @@
+# Research figure command guide
+
+## What to specify in a request
+
+Give the file and plot type. For Excel, provide **sheet and cell range**, including the header row. If the range has no header, say so. Give actual column names or Excel column letters, and say which axis each series uses if the choice is ambiguous.
+
+| Plot | Required information |
+|---|---|
+| Scatter, line | X and Y columns. Provide the Y column and label for each additional series. |
+| Bar | X groups, average and SD columns. For a known singlicate, say that each bar is one observation. |
+| Bar + scatter | Bar inputs and the replicate columns. Each bar and its replicates use the same X group. |
+| Line + bar | Shared X, line Y, bar average and SD. Specify axis assignments when units differ. |
+| Box, violin | X groups and individual Y measurements, one value per row. |
+| Heatmap | Row labels, column labels, and values. Supply a matrix or long table. |
+
+Useful optional inputs include axis labels and units, axis limits and tick steps, category order, a named style, a figure size, and what to copy from a previous figure.
+
+> `Sheet1!R15:T21`로 그룹 막대를 그려줘. R열을 X로, `Trp`와 `Product`를 각 막대로 써줘. 각 그룹은 singlicate야. 이전 그림과 가로폭을 맞춰줘.
+
+> `Measurements!A1:G4`에서 `Group`별로 `Average`와 `STDEV`를 그리고 `Rep1`–`Rep4`를 막대 옆에 표시해줘. `Measurements!A7:B19`의 원자료로 지정한 세 그룹의 일원 ANOVA도 해줘.
+
+## Recipe and render
+
+Write a JSON file with source paths relative to that recipe. Use `@R` for a physical Excel column. A header may be blank if its column is selected by letter.
+
+```json
+{
+  "sources": {
+    "plot": {"file": "measurements.xlsx", "sheet": "Sheet1", "range": "R15:T21"}
+  },
+  "figure": {
+    "size": "standard",
+    "x": {"column": "@R", "scale": "category", "rotation": 30},
+    "layers": [
+      {"kind": "bar", "y": "Trp", "label": "Trp", "single_observation": true},
+      {"kind": "bar", "y": "Product", "label": "Product", "single_observation": true}
+    ]
+  }
+}
+```
+
+```sh
+python3 research-figure/scripts/render_figure.py plot input.json --output figure.svg
+python3 research-figure/scripts/render_figure.py plot figure.settings.json --data new.xlsx --output next.svg
+python3 research-figure/scripts/render_figure.py plot input.json --match-width previous.settings.json --output aligned.svg
+```
+
+`--data new.xlsx` replaces the workbook for every rectangle that used the default source's original file. Use `--data raw=other.xlsx` to replace a single named source.
+
+For a CSV source, use `{"file":"data.csv"}`. Set `"header":false` for a headerless table and refer to Excel columns by `@<letter>` or CSV columns by `"1"`, `"2"`, and so forth. Excel formula cells use the value saved in the workbook. If that value is missing, provide a saved calculation or paste the values into the specified cells.
+
+- **Layers** use `kind`, `y`, and optionally `label`, `source`, `x`, `axis`, `color`, `marker`, and `linestyle`. A bar takes `error` for the SD column and `replicates` for a list of replicate columns in the same rows. A box accepts `whisker_iqr`; a violin and a line accept `show_points`.
+- **Axes** use `figure.x` and an ordered `figure.y_axes` list. Give each Y axis an `id` and an optional `label`. The first is left. Up to three additional axes are right, moving outward in list order. Use `scale`, `limits`, `ticks`, `step`, or `cross_at` as needed. Category X uses input order unless `order` is given. Numeric X and dates retain their actual spacing.
+- **Heatmap** uses one layer. For a matrix specify `rows` and `columns`. For a long table specify `x`, `y`, and `value`. Optional settings include `cmap`, `center`, `color_limits`, `annotations` and `color_label`.
+- **Figure size** is `compact` (85 × 65 mm), `standard` (120 × 80 mm), `wide` (180 × 100 mm), or `[width_mm,height_mm]`. Use `--match-width` and `--match-height` independently. Titles, ticks, and marks keep their point sizes.
+- **Style** sets `preset`, optional `personal` and `paper` names, and per-figure `overrides`. Built-in visual presets include `grouped-open`, `bar-reference`, `dual-y-replicates`, `fold-change-box`, `comparison-scatter`, `log-value-scatter`, and `diverging-heatmap`. The recipe stores the resolved style for repeatability. Use `--refresh-style` to reapply the library.
+
+## Statistical tests and the companion Excel file
+
+Give the test, the exact source rectangle containing **raw observations**, and the columns and groups or pairs to compare. Use a separate named source when the plot reads a different rectangle. For independent comparisons, each observation must represent the experimental unit for the requested test. For paired comparisons, give the pair ID column. Confirm the design with the user when it is unclear.
+
+Add an `analysis` array to the recipe. Each entry can give a result `name`, named `source`, and optionally a `family` for Holm adjustment across related tests.
+
+| Method | Fields |
+|---|---|
+| `welch_t` | `group`, `value`, `groups` with two independent groups |
+| `student_t` | Same fields, for an independent equal-variance t-test |
+| `paired_t` | Same fields and `pair` for matching IDs |
+| `anova` | `group`, `value`, `groups` with at least three independent groups. Use for one-way, equal-variance omnibus ANOVA |
+| `pearson`, `spearman` | `x` and `y`, with one matched pair of values per row |
+
+The default hypothesis is two-sided for t-tests and correlations. Specify `alternative` to use a directional test. Use `missing:"omit"` when you want incomplete observations explicitly omitted. For multiple planned comparisons specify a common `family`; the workbook includes both raw and Holm-adjusted p-values. A request with too few observations, a constant correlation column, or an undefined statistic is recorded with a reason and blank statistic and p-value cells. Spearman uses an exact pairings permutation test up to eight pairs, 9,999 seeded permutations through 500 pairs, and the asymptotic p-value above that size.
+
+```json
+{
+  "method": "welch_t",
+  "name": "Control vs treatment",
+  "source": "raw",
+  "group": "Group",
+  "value": "Value",
+  "groups": ["Control", "Treatment"],
+  "family": "planned treatment comparisons"
+}
+```
+
+A recipe with tests writes `figure.stats.xlsx` alongside the SVG. Its sheets contain the requested tests and sample counts, group descriptives, and selected source regions. `--stats-output` sets the destination. Sample counts and test status should be checked before reporting results in an article.
+
+## Save repeatable Illustrator edits as a style
+
+Export the edited artboard to SVG with editable text, choose **Object IDs → Layer Names**, and preserve the original artboard dimensions. Compare both files to see which changes can become reusable settings.
+
+```sh
+python3 research-figure/scripts/render_figure.py learn original.svg edited.svg
+python3 research-figure/scripts/render_figure.py learn original.svg edited.svg --apply --scope paper --name paper-2026
+```
+
+Apply a saved preset with `"style":{"paper":"paper-2026"}`, or use `personal` for an author-specific preset. The comparison reads matched object styles including color, stroke width, and font settings. When a change affects only some matched objects, review the intended scope and enter the rule in that preset or the figure recipe. Use the same style files to capture visual reference rules that need a manual mapping, such as marker shape, legend placement, or frame visibility.

@@ -1,0 +1,136 @@
+import json
+import math
+import shutil
+import sys
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from render_figure import main
+
+from figure_data import Table
+from figure_plot import render_figure
+from figure_stats import run_tests
+from figure_style import BASE
+from figure_svg import SVG, learn_overrides, tag
+from openpyxl import load_workbook
+from synthetic_example import generate
+from unittest.mock import patch
+
+
+class ResearchFigureTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name)
+
+    def svg(self, name, layers, table, figure=None, width=120):
+        output = self.path / f"{name}.svg"
+        options = {"x": {"column": "X", "scale": "category"}, "layers": layers}
+        options.update(figure or {})
+        render_figure(options, {"main": table}, "main", BASE, (width, 80), output)
+        root = ET.parse(output).getroot()
+        self.assertEqual(root.get("width"), f"{width}mm")
+        self.assertEqual(root.get("height"), "80mm")
+        self.assertFalse(root.findall(f".//{{{SVG}}}use"))
+        self.assertFalse(root.findall(f".//{{{SVG}}}image"))
+        return root
+
+    def test_single_plot_types_and_combination(self):
+        table = Table(("X", "Y", "Error", "Predictor"),
+                      [("A", 1, .1, -2), ("B", 2, .2, 0), ("C", 3, .3, 4)], 2, 1, "synthetic")
+        for kind in ("scatter", "line", "bar"):
+            with self.subTest(kind=kind):
+                layer = {"kind": kind, "y": "Y", "error": "Error"}
+                root = self.svg(kind, [layer], table)
+                self.assertTrue(any("A" == item.text for item in root.iter(tag("text"))))
+        root = self.svg("combo", [{"kind": "line", "y": "Predictor", "axis": "secondary"},
+                                  {"kind": "bar", "y": "Y", "error": "Error"}], table,
+                        {"y_axes": [{"id": "main"}, {"id": "secondary", "label": "Secondary value"}]})
+        self.assertIn("Secondary value", "".join(root.itertext()))
+
+    def test_distributions_keep_extreme_values(self):
+        table = Table(("X", "Y"), [("A", value) for value in (1, 1, 2, 2, 9)] +
+                      [("B", value) for value in (2, 3, 4, 5)], 2, 1, "synthetic")
+        root = self.svg("box", [{"kind": "box", "y": "Y"}], table)
+        dots = [item for item in root.iter(tag("path")) if item.get("id", "").startswith("rf-replicate-")]
+        self.assertEqual(len(dots), 9)
+        self.svg("violin", [{"kind": "violin", "y": "Y", "show_points": True}], table)
+
+    def test_heatmap_cells_are_independent(self):
+        table = Table(("Row", "A", "B"), [("one", -1, None), ("two", 0, 2)], 2, 1, "synthetic")
+        root = self.svg("heatmap", [{"kind": "heatmap", "rows": "Row", "columns": ["A", "B"]}], table)
+        self.assertEqual(sum(node.get("id", "").startswith("rf-cell-") for node in root.iter()), 4)
+
+    def test_three_right_axes(self):
+        headers = ("X", "A", "B", "C", "D")
+        table = Table(headers, [("a", 1, 2, 3, 4), ("b", 3, 4, 5, 6)], 2, 1, "synthetic")
+        axes = [{"id": key, "label": f"Axis {key}"} for key in headers[1:]]
+        layers = [{"kind": "line", "y": key, "axis": key, "label": key} for key in headers[1:]]
+        root = self.svg("axes", layers, table, {"y_axes": axes}, width=180)
+        for key in headers[1:]:
+            self.assertIn(f"Axis {key}", "".join(root.itertext()))
+        right = {node.get("id") for node in root.iter() if node.get("id", "").endswith("-right")}
+        self.assertTrue({"rf-frame-1-right", "rf-frame-2-right", "rf-frame-3-right"}.issubset(right))
+
+    def test_excel_workflow_and_style_changes(self):
+        recipe = generate(self.path)
+        svg = self.path / "figure.svg"
+        with patch.object(sys, "argv", ["render_figure", "plot", str(recipe), "--output", str(svg)]):
+            main()
+        results = load_workbook(self.path / "figure.stats.xlsx", read_only=True)
+        self.addCleanup(results.close)
+        rows = list(results["Tests"].values)
+        self.assertAlmostEqual(rows[1][5], -math.sqrt(75))
+        self.assertAlmostEqual(rows[3][5], 75)
+        self.assertAlmostEqual(rows[4][5], .9872875170907954)
+        self.assertAlmostEqual(rows[5][6], 16 / 40320)
+        self.assertEqual(rows[1][8], rows[2][8])
+        self.assertTrue(all(row[9] == "ok" for row in rows[1:]))
+        tree = ET.parse(svg)
+        changes_made = 0
+        for node in tree.getroot().iter():
+            if node.get("id", "").startswith("rf-bar-"):
+                for path in node.iter(tag("path")):
+                    path.set("style", path.get("style", "").replace("#1b5687", "#147261"))
+                    changes_made += 1
+        self.assertEqual(changes_made, 3)
+        edit = self.path / "edit.svg"
+        tree.write(edit, encoding="utf-8")
+        recovered, review, count = learn_overrides(svg, edit)
+        self.assertEqual(recovered["series:526573706f6e7365"], "#147261")
+        self.assertFalse(review)
+        self.assertGreater(count, 5)
+        with patch.object(sys, "argv", ["render_figure", "plot", str(svg.with_suffix(".settings.json")),
+                                       "--match-width", str(svg.with_suffix(".settings.json")),
+                                       "--output", str(self.path / "repeat.svg")]):
+            main()
+        self.assertEqual(svg.read_bytes(), (self.path / "repeat.svg").read_bytes())
+        shutil.copyfile(self.path / "synthetic-input.xlsx", self.path / "new.xlsx")
+        with patch.object(sys, "argv", ["render_figure", "plot", str(svg.with_suffix(".settings.json")),
+                                       "--data", str(self.path / "new.xlsx"),
+                                       "--output", str(self.path / "next.svg")]):
+            main()
+        replay = json.loads((self.path / "next.settings.json").read_text())
+        self.assertEqual({source["file"] for source in replay["sources"].values()}, {"new.xlsx"})
+
+    def test_paired_ids_and_singletons(self):
+        test = {"method": "paired_t", "group": "Group", "groups": ["A", "B"],
+                "value": "Value", "pair": "ID"}
+        table = Table(("Group", "Value", "ID"),
+                      [("A", 1, "p1"), ("B", 5, "p3"), ("A", 2, "p2"),
+                       ("B", 2, "p1"), ("A", 3, "p3"), ("B", 4, "p2")], 2, 1, "synthetic")
+        rows, _ = run_tests({"raw": table}, [test], "raw")
+        self.assertEqual(rows[0]["status"], "ok")
+        self.assertAlmostEqual(rows[0]["statistic"], -5)
+        table.rows = [("A", 1, "p1"), ("B", 2, "p1")]
+        rows, _ = run_tests({"raw": table}, [test], "raw")
+        self.assertEqual(rows[0]["status"], "not run")
+        self.assertNotIn("p", rows[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

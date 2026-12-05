@@ -1,0 +1,82 @@
+"""Resolve built-in and named style presets to a reusable settings snapshot."""
+
+import json
+import re
+from pathlib import Path
+
+
+STYLE_DIR = Path(__file__).resolve().parent.parent / "styles"
+SIZES = {"compact": [85, 65], "standard": [120, 80], "wide": [180, 100]}
+BASE = {
+    "font": "Arial", "font_weight": "normal", "axis_font_pt": 9, "tick_font_pt": 8,
+    "legend_font_pt": 8, "frame": "closed", "axis_color": "#000000", "frame_pt": 1.25,
+    "tick_pt": 0.75, "tick_length_pt": 3, "minor_ticks": False, "minor_tick_length_pt": 1.5,
+    "grid": False, "line_pt": 1.25, "point_diameter_pt": 3.5, "replicate_diameter_pt": 2.5,
+    "point_edge_pt": 0.5, "point_edge_color": "#000000", "replicate_fill": "#ffffff",
+    "bar_edge_pt": 1.25, "box_edge_pt": 1.25, "bar_edge_color": "#000000",
+    "bar_group_width": 0.72, "bar_slot_gap": 0.15, "bar_replicate_slot": 0.27,
+    "error_pt": 1, "error_cap_pt": 4, "axis_padding": 0.05, "axis_gap_pt": 9,
+    "canvas_pad_pt": 3, "label_pad_pt": 4, "legend": "auto", "legend_location": "best",
+    "background": "none", "palette": ["#1b5687", "#dd8728", "#26947a", "#a45069",
+                                      "#7664a1", "#556d2e", "#af5337", "#787878"],
+    "series_colors": {}, "series_markers": {}, "series_linestyles": {},
+    "violin_bandwidth": "scott", "whisker_iqr": 1.5, "outlier_marker": "D",
+    "missing_cell_color": "#ededed", "sequential_cmap": "viridis", "diverging_cmap": "RdBu_r",
+    "heatmap_annotations": "auto", "heatmap_cell_edge_pt": 0,
+}
+BUILTINS = {
+    "scatter": {},
+    "line": {},
+    "bar": {},
+    "bar-scatter": {},
+    "line-bar": {},
+    "box": {},
+    "violin": {},
+    "heatmap": {},
+    "grouped-open": {"frame": "open", "font_weight": "bold", "bar_edge_pt": 0,
+                     "palette": ["#1e477a", "#5d4677"], "legend_location": "below"},
+    "bar-reference": {"palette": ["#f2a000"], "legend_location": "upper left"},
+    "dual-y-replicates": {"palette": ["#63bb66", "#bcd9bb"], "legend_location": "upper left"},
+    "fold-change-box": {"palette": ["#1b3a7a"], "outlier_marker": "D"},
+    "comparison-scatter": {"palette": ["#458bbd", "#e59637", "#b95065"]},
+    "log-value-scatter": {"palette": ["#3d80a8", "#45a588"], "point_edge_pt": 0},
+    "diverging-heatmap": {"diverging_cmap": "RdBu_r", "heatmap_annotations": "auto"},
+}
+
+
+def merge_style(base, overrides):
+    unknown = overrides.keys() - BASE.keys()
+    if unknown:
+        raise ValueError(f"Unknown style keys: {', '.join(sorted(unknown))}")
+    merged = dict(base)
+    for key, value in overrides.items():
+        merged[key] = {**merged[key], **value} if isinstance(merged[key], dict) else value
+    return merged
+
+
+def style_path(scope, name):
+    if scope not in {"personal", "paper"} or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):
+        raise ValueError("A style needs scope personal or paper and a name using letters, numbers, - or _")
+    return STYLE_DIR / scope / f"{name}.json"
+
+
+def read_style(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def resolve_style(spec, kind, refresh=False):
+    if "resolved_style" in spec and not refresh:
+        return merge_style(BASE, spec["resolved_style"])
+    choice = spec.get("style", {})
+    style = merge_style(BASE, BUILTINS[choice.get("preset", kind)])
+    for scope in ("personal", "paper"):
+        if scope in choice:
+            style = merge_style(style, read_style(style_path(scope, choice[scope])))
+    return merge_style(style, choice.get("overrides", {}))
+
+
+def size_mm(size):
+    size = SIZES[size] if isinstance(size, str) else size
+    if len(size) != 2 or any(not 0 < float(value) < float("inf") for value in size):
+        raise ValueError("Figure size must be a preset or two positive values in mm")
+    return [float(value) for value in size]

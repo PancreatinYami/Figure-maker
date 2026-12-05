@@ -1,0 +1,5 @@
+.DS_Store
+__pycache__/
+.venv/
+/figure-output/
+/260608_PyrH_SttH_FAD_binding_Site_Resitng.xlsx

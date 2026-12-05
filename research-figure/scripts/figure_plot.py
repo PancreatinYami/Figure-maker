@@ -1,0 +1,510 @@
+"""Publication figure composition with point-based styling and vector export."""
+
+import math
+from itertools import cycle
+
+import matplotlib as mpl
+import matplotlib.dates as mdates
+import matplotlib.ticker as mticker
+import numpy as np
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.colors import Normalize, TwoSlopeNorm, to_rgb
+from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch, Rectangle
+
+from figure_svg import rewrite_svg
+
+
+KINDS = {"scatter", "line", "bar", "box", "violin", "heatmap"}
+MARKERS = ("o", "s", "^", "D", "v", "P", "X", "<")
+LINESTYLES = ("-", "--", "-.", ":")
+
+
+def unique(items):
+    return list(dict.fromkeys(items))
+
+
+def set_gid(artists, prefix):
+    for index, artist in enumerate(artists):
+        artist.set_gid(f"{prefix}-{index}")
+
+
+def open_or_closed(style):
+    return {"left", "bottom", "top", "right"} if style["frame"] == "closed" else {"left", "bottom"}
+
+
+def apply_scale(ax, direction, config):
+    scale = config.get("scale", "linear")
+    set_scale = ax.set_xscale if direction == "x" else ax.set_yscale
+    axis = ax.xaxis if direction == "x" else ax.yaxis
+    if scale == "log":
+        set_scale("log", base=config.get("base", 10))
+    elif scale == "date" and direction == "x":
+        axis.set_major_locator(mdates.AutoDateLocator())
+        axis.set_major_formatter(mdates.DateFormatter(config.get("format", "%Y-%m-%d")))
+    elif scale not in ({"linear", "category"} if direction == "x" else {"linear"}):
+        raise ValueError(f"Unsupported {direction.upper()} scale {scale!r}")
+    if "ticks" in config:
+        axis.set_major_locator(mticker.FixedLocator(config["ticks"]))
+    elif "step" in config:
+        if scale != "linear":
+            raise ValueError(f"{direction.upper()} step requires a linear axis")
+        axis.set_major_locator(mticker.MultipleLocator(config["step"]))
+    if "limits" in config:
+        limits = config["limits"]
+        if scale == "log" and min(limits) <= 0:
+            raise ValueError("A log axis requires positive limits")
+        (ax.set_xlim if direction == "x" else ax.set_ylim)(limits)
+    if config.get("format") and scale not in {"date", "category"}:
+        axis.set_major_formatter(mticker.StrMethodFormatter(config["format"]))
+
+
+def decorate(ax, style, sides, index):
+    for name, spine in ax.spines.items():
+        spine.set_visible(name in sides)
+        spine.set_linewidth(style["frame_pt"])
+        spine.set_edgecolor(style["axis_color"])
+        spine.set_gid(f"rf-frame-{index}-{name}")
+    ax.tick_params(which="major", direction="out", length=style["tick_length_pt"],
+                   width=style["tick_pt"], colors=style["axis_color"],
+                   labelsize=style["tick_font_pt"], pad=style["label_pad_pt"])
+    if style["minor_ticks"]:
+        ax.minorticks_on()
+        ax.tick_params(which="minor", direction="out", length=style["minor_tick_length_pt"],
+                       width=style["tick_pt"], colors=style["axis_color"])
+    for axis in (ax.xaxis, ax.yaxis):
+        axis.label.set_gid(f"rf-axislabel-{index}-{axis.axis_name}")
+        axis.label.set_fontsize(style["axis_font_pt"])
+        axis.label.set_color(style["axis_color"])
+        axis.labelpad = style["label_pad_pt"]
+
+
+def fit_layout(fig, axes, style, below=None):
+    """Allocate margins in physical units using the measured glyph boundaries."""
+    width, height = fig.get_size_inches() * fig.dpi
+    pad = style["canvas_pad_pt"] * fig.dpi / 72
+    gap = style["axis_gap_pt"] * fig.dpi / 72
+    offsets = [0] * (len(axes) - 1)
+    box = [0.13, 0.15, 0.72, 0.76]
+    for _ in range(12):
+        for ax in axes:
+            ax.set_position(box)
+        for ax, offset in zip(axes[1:], offsets):
+            ax.spines["right"].set_position(("outward", offset * 72 / fig.dpi))
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+        updated = []
+        for ax in axes[1:]:
+            extent = ax.yaxis.get_tightbbox(renderer)
+            used = max(0, extent.x1 - ax.bbox.x1) if extent else 0
+            updated.append(used + gap)
+        target_offsets = [0, *updated][:len(offsets)]
+        bounds = [ax.get_tightbbox(renderer) for ax in axes]
+        left = max(0, axes[0].bbox.x0 - min(b.x0 for b in bounds)) + pad
+        right = max(0, max(b.x1 for b in bounds) - axes[0].bbox.x1) + pad
+        bottom = max(0, axes[0].bbox.y0 - min(b.y0 for b in bounds)) + pad
+        top = max(0, max(b.y1 for b in bounds) - axes[0].bbox.y1) + pad
+        if below is not None:
+            bottom += below.get_window_extent(renderer).height + gap
+        target_box = [left / width, bottom / height, (width - left - right) / width,
+                      (height - bottom - top) / height]
+        if min(target_box[2:]) < 0.18:
+            raise ValueError("The labels and axes need more space. Specify a larger figure size or shorten the labels.")
+        if np.allclose(box, target_box, atol=0.002) and np.allclose(offsets, target_offsets, atol=0.45):
+            return
+        box, offsets = target_box, target_offsets
+    raise ValueError("Plot margins did not converge at this size; specify a wider or taller artboard")
+
+
+def swarm_positions(ax, x, xlo, xhi, values, diameter):
+    transform = ax.transData
+    px = transform.transform([(xlo, values[0]), (xhi, values[0]), (x, values[0])])[:, 0]
+    low, high = sorted(px[:2])
+    span = diameter * ax.figure.dpi / 72
+    low, high = min(low + span / 2, px[2]), max(high - span / 2, px[2])
+    offsets = [0]
+    for step in range(1, math.ceil((high - low) / span * 2) + 1):
+        offsets.extend((step * span / 2, -step * span / 2))
+    candidates = unique(float(np.clip(px[2] + offset, low, high)) for offset in offsets)
+    placed, locations = [], [0] * len(values)
+    for index in sorted(range(len(values)), key=lambda i: values[i]):
+        y = transform.transform((x, values[index]))[1]
+        placed = [(old_x, old_y) for old_x, old_y in placed if y - old_y < span]
+        distances = [min((math.hypot(candidate - old_x, y - old_y) for old_x, old_y in placed),
+                         default=math.inf) for candidate in candidates]
+        choice = next((candidate for candidate, distance in zip(candidates, distances) if distance >= span - 0.01),
+                      candidates[int(np.argmax(distances))])
+        placed.append((choice, y))
+        locations[index] = transform.inverted().transform((choice, y))[0]
+    return locations
+
+
+def point_artist(ax, x, y, marker, diameter, fill, edge, edge_width, gid, order=5):
+    return ax.scatter(x, y, s=diameter ** 2, marker=marker, facecolor=fill, edgecolor=edge,
+                      linewidth=edge_width, gid=gid, zorder=order)
+
+
+def axis_values(table, column, scale):
+    if scale == "category":
+        return table.labels(column)
+    if scale == "date":
+        return [float(mdates.date2num(np.datetime64(value))) for value in table.column(column)]
+    return table.numbers(column)
+
+
+def check_log(ax, values):
+    if ax.get_yscale() == "log" and any(value is not None and value <= 0 for value in values):
+        raise ValueError("The selected Y data contain nonpositive values for a log axis")
+
+
+def layer_name(layer, index):
+    return layer.get("label", f"Series {index + 1}")
+
+
+def style_for_layers(layers, style):
+    result = []
+    for index, (layer, color) in enumerate(zip(layers, cycle(style["palette"]))):
+        label = layer_name(layer, index)
+        color = layer.get("color", style["series_colors"].get(label, color))
+        marker = layer.get("marker", style["series_markers"].get(label, MARKERS[index % len(MARKERS)]))
+        line = layer.get("linestyle", style["series_linestyles"].get(label, LINESTYLES[index % len(LINESTYLES)]))
+        gid = label.encode("utf-8").hex() or "none"
+        result.append((label, color, marker, line, gid))
+    return result
+
+
+def plot_bar(ax, layer, table, x, style, color, marker, gid, slot, swarms):
+    y = table.numbers(layer["y"])
+    if len(x) != len(set(x)):
+        raise ValueError("Each bar series needs one summary row per X value")
+    if "error" not in layer and not layer.get("single_observation"):
+        raise ValueError("Specify the SD column or explicitly set single_observation for a singlicate")
+    if ax.get_yscale() != "linear":
+        raise ValueError("Bars use a linear Y axis with a zero baseline")
+    slot_width, offset = slot
+    usable = slot_width * (1 - style["bar_slot_gap"])
+    dot_slot = usable * style["bar_replicate_slot"] if layer.get("replicates") else 0
+    bar_width = usable - dot_slot
+    bar_x = np.asarray(x) + offset - dot_slot / 2
+    bars = ax.bar(bar_x, y, width=bar_width, color=color, edgecolor=style["bar_edge_color"],
+                  linewidth=style["bar_edge_pt"], zorder=2)
+    set_gid(bars, f"rf-bar-{gid}")
+    if "error" in layer:
+        errors = table.numbers(layer["error"])
+        if any(value < 0 for value in errors):
+            raise ValueError("SD cannot be negative")
+        _, caps, lines = ax.errorbar(bar_x, y, yerr=errors, fmt="none", ecolor=style["axis_color"],
+                                     elinewidth=style["error_pt"], capsize=style["error_cap_pt"] / 2,
+                                     capthick=style["error_pt"], zorder=4)
+        set_gid([*caps, *lines], f"rf-error-{gid}")
+    if dot_slot:
+        replicates = [table.numbers(column, allow_missing=True) for column in layer["replicates"]]
+        for position, row in zip(bar_x, zip(*replicates)):
+            values = [value for value in row if value is not None]
+            if values:
+                start = position + bar_width / 2
+                swarms.append((ax, start + dot_slot / 2, start, start + dot_slot, values, marker,
+                               f"rf-replicate-{gid}-{len(swarms)}"))
+                ax.update_datalim([(position, value) for value in values])
+                ax.autoscale_view()
+    return Patch(facecolor=color, edgecolor=style["bar_edge_color"], linewidth=style["bar_edge_pt"])
+
+
+def plot_distribution(ax, layer, table, x, style, color, marker, gid, swarms):
+    groups = {}
+    for position, value in zip(x, table.numbers(layer["y"], allow_missing=layer.get("missing") == "omit")):
+        if value is not None:
+            groups.setdefault(position, []).append(value)
+    if not groups:
+        raise ValueError("A distribution plot needs at least one observation")
+    width = layer.get("width", 0.64)
+    for index, (position, values) in enumerate(groups.items()):
+        check_log(ax, values)
+        key = f"{gid}-{index}"
+        if layer["kind"] == "box":
+            factor = layer.get("whisker_iqr", style["whisker_iqr"])
+            if not math.isfinite(factor) or factor < 0:
+                raise ValueError("whisker_iqr must be a finite nonnegative number")
+            result = ax.boxplot([values], positions=[position], widths=width, whis=factor, patch_artist=True,
+                                manage_ticks=False, showfliers=False,
+                                boxprops={"facecolor": color, "linewidth": style["box_edge_pt"]},
+                                whiskerprops={"linewidth": style["box_edge_pt"]},
+                                capprops={"linewidth": style["box_edge_pt"]},
+                                medianprops={"color": "white", "linewidth": style["line_pt"]})
+            for role, artists in result.items():
+                svg_role = "box" if role == "boxes" else role
+                set_gid(artists, f"rf-{svg_role}-{key}")
+            lo, hi = np.quantile(values, [0.25, 0.75])
+            span = (hi - lo) * factor
+            normal = [value for value in values if lo - span <= value <= hi + span]
+            outliers = [value for value in values if value < lo - span or value > hi + span]
+            for shape, observations in ((marker, normal), (style["outlier_marker"], outliers)):
+                if observations:
+                    swarms.append((ax, position, position - width / 2, position + width / 2,
+                                   observations, shape, f"rf-replicate-{key}-{len(swarms)}"))
+            ax.update_datalim([(position, value) for value in values])
+            ax.autoscale_view()
+        else:
+            if len(values) < 2:
+                raise ValueError("A violin needs at least two observations per group")
+            result = ax.violinplot([values], positions=[position], widths=width,
+                                   showextrema=False, bw_method=style["violin_bandwidth"])
+            for body in result["bodies"]:
+                body.set_facecolor(color)
+                body.set_alpha(1)
+                body.set_edgecolor(style["bar_edge_color"])
+                body.set_linewidth(style["box_edge_pt"])
+                body.set_gid(f"rf-violin-{key}")
+            q1, median, q3 = np.quantile(values, [0.25, 0.5, 0.75])
+            ax.vlines(position, q1, q3, color="black", linewidth=style["line_pt"], zorder=4)
+            point_artist(ax, [position], [median], "o", style["point_diameter_pt"], "white", "black",
+                         style["point_edge_pt"], f"rf-median-{key}")
+            if layer.get("show_points"):
+                swarms.append((ax, position, position - width / 2, position + width / 2, values, marker,
+                               f"rf-replicate-{key}"))
+    return Patch(facecolor=color, edgecolor=style["bar_edge_color"])
+
+
+def plot_xy(ax, layer, table, x, style, color, marker, line, gid):
+    y = table.numbers(layer["y"], allow_missing=layer.get("missing") == "omit")
+    check_log(ax, y)
+    if ax.get_xscale() == "log" and min(x) <= 0:
+        raise ValueError("The selected X data contain nonpositive values for a log axis")
+    if not any(value is not None for value in y):
+        raise ValueError("The selected series has no values")
+    if layer["kind"] == "line":
+        points = sorted(zip(x, y), key=lambda point: point[0])
+        if len({point[0] for point in points}) != len(points):
+            raise ValueError("Each line series needs one observation per X value")
+        return ax.plot(*zip(*points), color=color, linestyle=line, linewidth=style["line_pt"],
+                       marker=marker if layer.get("show_points") else None, markersize=style["point_diameter_pt"],
+                       markeredgewidth=style["point_edge_pt"], zorder=6, gid=f"rf-line-{gid}")[0]
+    pairs = [(a, b) for a, b in zip(x, y) if b is not None]
+    return point_artist(ax, *zip(*pairs), marker, style["point_diameter_pt"], color,
+                        style["point_edge_color"], style["point_edge_pt"], f"rf-point-{gid}")
+
+
+def render_cartesian(fig, figure, tables, default_source, style):
+    primary = fig.add_axes([.15, .15, .7, .7])
+    specs = figure.get("y_axes", [{"id": "left"}])
+    ids = [config["id"] for config in specs]
+    if not 1 <= len(ids) <= 4 or len(set(ids)) != len(ids):
+        raise ValueError("Use one primary and up to three uniquely named secondary Y axes")
+    axes = [primary, *(primary.twinx() for _ in ids[1:])]
+    for index, (ax, config) in enumerate(zip(axes, specs)):
+        decorate(ax, style, {"right"} if index else open_or_closed(style), index)
+        ax.set_ylabel(config.get("label", ""))
+        apply_scale(ax, "y", config)
+        ax.margins(y=style["axis_padding"])
+        if index:
+            ax.patch.set_visible(False)
+            ax.xaxis.set_visible(False)
+            ax.set_zorder(index)
+        if "cross_at" in config:
+            if index:
+                raise ValueError("Only the primary Y axis can cross at an X coordinate")
+            ax.spines["left"].set_position(("data", config["cross_at"]))
+    xconfig, layers = figure["x"], figure["layers"]
+    xscale = xconfig.get("scale", "linear")
+    primary.set_xlabel(xconfig.get("label", ""))
+    primary.margins(x=style["axis_padding"])
+    apply_scale(primary, "x", xconfig)
+    if "cross_at" in xconfig:
+        primary.spines["bottom"].set_position(("data", xconfig["cross_at"]))
+    if style["grid"]:
+        primary.grid(True, color="#cccccc", linewidth=style["tick_pt"], zorder=0)
+
+    tables_for_layers = [tables[layer.get("source", default_source)] for layer in layers]
+    raw_x = [axis_values(table, layer.get("x", xconfig.get("column")), xscale)
+             for table, layer in zip(tables_for_layers, layers)]
+    if xscale == "category":
+        categories = xconfig.get("order", unique(value for values in raw_x for value in values))
+        if len(categories) != len(set(categories)) or set(categories) != set(value for xs in raw_x for value in xs):
+            raise ValueError("The category order must list each input category exactly once")
+        positions = {name: index for index, name in enumerate(categories)}
+        primary.set_xticks(list(positions.values()), categories, rotation=xconfig.get("rotation", 0))
+        primary.set_xlim(-.5, len(categories) - .5)
+        raw_x = [[positions[value] for value in values] for values in raw_x]
+    elif xconfig.get("rotation"):
+        primary.tick_params(axis="x", labelrotation=xconfig["rotation"])
+    numeric_bars = sorted({value for layer, values in zip(layers, raw_x) if layer["kind"] == "bar" for value in values})
+    if numeric_bars and xscale == "log":
+        raise ValueError("Bars require a linear, date, or categorical X axis")
+    spacing = min(np.diff(numeric_bars), default=1)
+    count = sum(layer["kind"] == "bar" for layer in layers)
+    bar_slot = spacing * style["bar_group_width"] / max(1, count)
+    bar_index = 0
+    swarms, handles, labels, overlay_lines = [], [], [], []
+    for layer, table, x, appearance in zip(layers, tables_for_layers, raw_x, style_for_layers(layers, style)):
+        ax = axes[ids.index(layer.get("axis", ids[0]))]
+        kind = layer["kind"]
+        label, color, marker, line, gid = appearance
+        if kind == "bar":
+            offset = (bar_index - (count - 1) / 2) * bar_slot
+            handle = plot_bar(ax, layer, table, x, style, color, marker, gid, (bar_slot, offset), swarms)
+            bar_index += 1
+        elif kind in {"box", "violin"}:
+            handle = plot_distribution(ax, layer, table, x, style, color, marker, gid, swarms)
+        else:
+            handle = plot_xy(ax, layer, table, x, style, color, marker, line, gid)
+            if count and kind == "line" and ax is not axes[-1]:
+                overlay_lines.append(handle)
+        handles.append(handle)
+        labels.append(label)
+    for index, reference in enumerate(figure.get("reference_lines", [])):
+        ax = axes[ids.index(reference.get("axis", ids[0]))]
+        direction = reference.get("direction", "y")
+        line = ax.axhline if direction == "y" else ax.axvline
+        line(reference["value"], linestyle=reference.get("linestyle", "--"),
+             color=reference.get("color", "#808080"), linewidth=reference.get("width_pt", style["line_pt"]),
+             gid=f"rf-reference-{index}", zorder=3)
+    if specs[0].get("limits") is None:
+        set_bar_limit(primary, layers, ids[0], ids[0])
+    for ax, config in zip(axes[1:], specs[1:]):
+        if config.get("limits") is None:
+            set_bar_limit(ax, layers, config["id"], ids[0])
+
+    legend = None
+    below = style["legend_location"] == "below"
+    if style["legend"] is True or style["legend"] == "auto" and len(labels) > 1:
+        if below:
+            legend = fig.legend(handles, labels, loc="lower center", bbox_to_anchor=(.5, 0),
+                                ncols=min(len(labels), 4), fontsize=style["legend_font_pt"], frameon=False)
+        else:
+            legend = axes[-1].legend(handles, labels, loc=style["legend_location"],
+                                     fontsize=style["legend_font_pt"], frameon=False)
+        set_gid(legend.get_texts(), "rf-legend")
+    fit_layout(fig, axes, style, legend if below else None)
+    for ax, position, low, high, values, marker, gid in swarms:
+        diameter = style["replicate_diameter_pt"]
+        xs = swarm_positions(ax, position, low, high, values, diameter + style["point_edge_pt"])
+        point_artist(ax, xs, values, marker, diameter, style["replicate_fill"], style["point_edge_color"],
+                     style["point_edge_pt"], gid)
+    for line in overlay_lines:
+        # Keep its scale and clipping while drawing it above bars on every Y axis.
+        line.remove()
+        axes[-1].add_line(line)
+    for index, ax in enumerate(axes):
+        set_gid(ax.get_xticklabels(), f"rf-ticklabel-{index}-x")
+        set_gid(ax.get_yticklabels(), f"rf-ticklabel-{index}-y")
+
+
+def set_bar_limit(ax, layers, axis_id, primary_id):
+    if any(layer["kind"] == "bar" and layer.get("axis", primary_id) == axis_id for layer in layers):
+        lower, upper = ax.get_ylim()
+        all_positive = ax.dataLim.ymin >= 0
+        all_negative = ax.dataLim.ymax <= 0 and not all_positive
+        ax.set_ylim(0 if all_positive else min(0, lower), 0 if all_negative else max(0, upper))
+
+
+def heatmap_values(table, layer):
+    if "columns" in layer:
+        cols = [table.headers[table.column_index(name)] or name for name in layer["columns"]]
+        rows = table.labels(layer["rows"])
+        values = list(zip(*(table.numbers(column, allow_missing=True) for column in layer["columns"])))
+        if len(set(rows)) != len(rows) or len(set(cols)) != len(cols):
+            raise ValueError("Heatmap matrix labels must be unique")
+        return rows, cols, np.asarray(values, dtype=float)
+    x, y = table.labels(layer["x"]), table.labels(layer["y"])
+    rows, cols = unique(y), unique(x)
+    cells = list(zip(y, x))
+    if len(set(cells)) != len(cells):
+        raise ValueError("Long heatmap data must have one value for each row/column pair")
+    lookup = dict(zip(cells, table.numbers(layer["value"], allow_missing=True)))
+    return rows, cols, np.asarray([[lookup.get((row, col)) for col in cols] for row in rows], dtype=float)
+
+
+def render_heatmap(fig, figure, table, layer, style):
+    rows, cols, values = heatmap_values(table, layer)
+    valid = values[np.isfinite(values)]
+    if not len(valid):
+        raise ValueError("Heatmap needs at least one numeric cell")
+    lo, hi = layer.get("color_limits", [min(valid), max(valid)])
+    center = layer.get("center", 0 if lo < 0 < hi else None)
+    if center is not None:
+        norm = TwoSlopeNorm(vcenter=center, vmin=lo, vmax=hi)
+        cmap = mpl.colormaps[layer.get("cmap", style["diverging_cmap"])]
+    else:
+        if lo == hi:
+            pad = max(0.5, abs(lo) * .05)
+            lo, hi = lo - pad, hi + pad
+        norm = Normalize(vmin=lo, vmax=hi, clip=True)
+        cmap = mpl.colormaps[layer.get("cmap", style["sequential_cmap"])]
+    ax = fig.add_axes([.15, .15, .65, .72])
+    color_ax = fig.add_axes([.82, .2, .025, .6])
+    decorate(ax, style, open_or_closed(style), 0)
+    ax.set_xlim(0, len(cols))
+    ax.set_ylim(len(rows), 0)
+    ax.set_xticks(np.arange(len(cols)) + .5, cols, rotation=layer.get("rotation", 0))
+    ax.set_yticks(np.arange(len(rows)) + .5, rows)
+    ax.set_xlabel(layer.get("x_label", ""))
+    ax.set_ylabel(layer.get("y_label", ""))
+    bar = fig.colorbar(mpl.cm.ScalarMappable(norm=norm, cmap=cmap), cax=color_ax)
+    bar.solids.set_rasterized(False)
+    bar.outline.set_linewidth(style["frame_pt"])
+    bar.ax.tick_params(labelsize=style["tick_font_pt"], width=style["tick_pt"], length=style["tick_length_pt"])
+    bar.set_label(layer.get("color_label", ""), size=style["axis_font_pt"])
+    for row, col in np.ndindex(values.shape):
+        value = values[row, col]
+        color = cmap(norm(value)) if np.isfinite(value) else style["missing_cell_color"]
+        ax.add_patch(Rectangle((col, row), 1, 1, facecolor=color, edgecolor=style["axis_color"],
+                               linewidth=style["heatmap_cell_edge_pt"], gid=f"rf-cell-{row}-{col}"))
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    bounds = ax.get_tightbbox(renderer)
+    c_bounds = color_ax.get_tightbbox(renderer)
+    width, height = fig.get_size_inches() * fig.dpi
+    pad = style["canvas_pad_pt"] * fig.dpi / 72
+    lmargin = max(0, ax.bbox.x0 - bounds.x0) + pad
+    bmargin = max(0, ax.bbox.y0 - bounds.y0) + pad
+    tmargin = max(0, bounds.y1 - ax.bbox.y1, c_bounds.y1 - color_ax.bbox.y1) + pad
+    color_width = 6 * fig.dpi / 72
+    color_right = max(0, c_bounds.x1 - color_ax.bbox.x1) + pad
+    gap = style["axis_gap_pt"] * fig.dpi / 72
+    w = width - lmargin - color_width - gap - color_right
+    h = height - bmargin - tmargin
+    if w < width * .18 or h < height * .18:
+        raise ValueError("The heatmap labels need more space; specify a larger figure size")
+    ax.set_position([lmargin / width, bmargin / height, w / width, h / height])
+    color_ax.set_position([(lmargin + w + gap) / width, (bmargin + h * .12) / height,
+                           color_width / width, h * .76 / height])
+    annotate = layer.get("annotations", style["heatmap_annotations"])
+    if annotate:
+        texts = []
+        for row, col in np.ndindex(values.shape):
+            value = values[row, col]
+            if np.isfinite(value):
+                rgb = to_rgb(cmap(norm(value)))
+                luminance = sum(channel * weight for channel, weight in zip(rgb, (.2126, .7152, .0722)))
+                text = ax.text(col + .5, row + .5, format(value, layer.get("number_format", ".3g")),
+                               ha="center", va="center", color="black" if luminance > .52 else "white",
+                               fontsize=style["tick_font_pt"], gid=f"rf-celltext-{row}-{col}")
+                texts.append(text)
+        if annotate == "auto" and any(text.get_window_extent(renderer).width + 4 > w / len(cols) or
+                                      text.get_window_extent(renderer).height + 4 > h / len(rows) for text in texts):
+            for text in texts:
+                text.remove()
+    set_gid(ax.get_xticklabels(), "rf-ticklabel-0-x")
+    set_gid(ax.get_yticklabels(), "rf-ticklabel-0-y")
+    set_gid(bar.ax.get_yticklabels(), "rf-ticklabel-color-y")
+
+
+def render_figure(figure, tables, default_source, style, size, output):
+    layers = figure["layers"]
+    if not layers or any(layer["kind"] not in KINDS for layer in layers):
+        raise ValueError("Specify one or more supported plot layers")
+    with mpl.rc_context({"svg.fonttype": "none", "svg.hashsalt": "research-figure",
+                         "font.family": style["font"], "font.weight": style["font_weight"],
+                         "axes.unicode_minus": True}):
+        fig = Figure(figsize=np.asarray(size) / 25.4, dpi=144, facecolor=style["background"])
+        FigureCanvasAgg(fig)
+        if layers[0]["kind"] == "heatmap" and len(layers) == 1:
+            layer = layers[0]
+            render_heatmap(fig, figure, tables[layer.get("source", default_source)], layer, style)
+        elif any(layer["kind"] == "heatmap" for layer in layers):
+            raise ValueError("A heatmap occupies its own single-panel SVG")
+        else:
+            render_cartesian(fig, figure, tables, default_source, style)
+        fig.savefig(output, format="svg", facecolor=style["background"], metadata={"Date": None})
+    rewrite_svg(output, size)
