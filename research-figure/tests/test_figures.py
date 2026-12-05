@@ -22,6 +22,12 @@ from synthetic_example import generate
 from unittest.mock import patch
 
 
+def bar_edges(group):
+    outline = group.find(tag("path")).get("d")
+    xs = [float(value) for value in re.findall(r"-?\d+(?:\.\d+)?", outline)[::2]]
+    return min(xs), max(xs)
+
+
 class ResearchFigureTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -77,6 +83,19 @@ class ResearchFigureTests(unittest.TestCase):
         right = {node.get("id") for node in root.iter() if node.get("id", "").endswith("-right")}
         self.assertTrue({"rf-frame-1-right", "rf-frame-2-right", "rf-frame-3-right"}.issubset(right))
 
+    def test_grouped_bar_centers_are_symmetric_around_tick(self):
+        table = Table(("X", "A", "B", "SD", "Rep"), [("control", 2, 1, .2, 2.1)], 2, 1, "synthetic")
+        layers = [
+            {"kind": "bar", "y": "A", "error": "SD", "replicates": ["Rep"]},
+            {"kind": "bar", "y": "B", "error": "SD"},
+        ]
+        root = self.svg("grouped", layers, table)
+        tick = root.find(".//*[@id='rf-ticklabel-0-x-0']").find(tag("text"))
+        centers = [sum(bar_edges(node)) / 2 for node in root.iter()
+                   if node.get("id", "").startswith("rf-bar-")]
+        self.assertEqual(len(centers), 2)
+        self.assertAlmostEqual(sum(centers) / 2, float(tick.get("x")), places=5)
+
     def test_excel_workflow_and_style_changes(self):
         recipe = generate(self.path)
         svg = self.path / "figure.svg"
@@ -93,8 +112,9 @@ class ResearchFigureTests(unittest.TestCase):
         self.assertTrue(all(row[9] == "ok" for row in rows[1:]))
         tree = ET.parse(svg)
         first_bar = next(node for node in tree.iter() if node.get("id", "").startswith("rf-bar-"))
-        outline = first_bar.find(tag("path")).get("d")
-        right_edge = max(float(value) for value in re.findall(r"-?\d+(?:\.\d+)?", outline)[::2])
+        left_edge, right_edge = bar_edges(first_bar)
+        first_tick = tree.find(".//*[@id='rf-ticklabel-0-x-0']").find(tag("text"))
+        self.assertAlmostEqual((left_edge + right_edge) / 2, float(first_tick.get("x")), places=5)
         first_dots = next(node for node in tree.iter() if node.get("id", "").startswith("rf-replicate-"))
         points = [node for node in first_dots.iter(tag("path")) if node.get("transform")]
         self.assertEqual(len(points), 4)

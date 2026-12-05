@@ -211,7 +211,7 @@ def plot_bar(ax, layer, table, x, style, color, marker, gid, slot, swarms):
     dot_slot = usable * style["bar_replicate_slot"] if layer.get("replicates") else 0
     bar_width = usable - dot_slot
     direction = -1 if ax.xaxis_inverted() else 1
-    bar_x = np.asarray(x) + offset - direction * dot_slot / 2
+    bar_x = np.asarray(x) + offset
     bars = ax.bar(bar_x, y, width=bar_width, color=color, edgecolor=style["bar_edge_color"],
                   linewidth=style["bar_edge_pt"], zorder=2)
     set_gid(bars, f"rf-bar-{gid}")
@@ -229,7 +229,7 @@ def plot_bar(ax, layer, table, x, style, color, marker, gid, slot, swarms):
             values = [value for value in row if value is not None]
             if values:
                 start = position + direction * bar_width / 2
-                end = start + direction * (dot_slot + (slot_width - usable) / 2)
+                end = position + direction * slot_width / 2
                 clearance = style["bar_edge_pt"] / 2 + style["bar_replicate_gap_pt"]
                 swarms.append(Swarm(ax, start, start, end, values, marker,
                                     f"rf-replicate-{gid}-{len(swarms)}", clearance))
