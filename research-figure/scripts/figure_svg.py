@@ -117,6 +117,8 @@ def inherited_styles(root):
 
 
 def property_value(key, value):
+    if not value:
+        return None
     if key in {"stroke-width", "font-size"}:
         try:
             return float(Decimal(value.removesuffix("px").removesuffix("pt")))
@@ -154,7 +156,7 @@ def learn_overrides(original, edited):
         "box": {"stroke-width": "box_edge_pt"},
         "error": {"stroke-width": "error_pt"},
         "point": {"stroke-width": "point_edge_pt", "stroke": "point_edge_color"},
-        "replicate": {"fill": "replicate_fill"},
+        "replicate": {"fill": "replicate_fill", "stroke-width": "point_edge_pt", "stroke": "point_edge_color"},
         "axislabel": {"font-family": "font", "font-weight": "font_weight", "font-size": "axis_font_pt"},
         "ticklabel": {"font-family": "font", "font-weight": "font_weight", "font-size": "tick_font_pt"},
         "legend": {"font-family": "font", "font-weight": "font_weight", "font-size": "legend_font_pt"},

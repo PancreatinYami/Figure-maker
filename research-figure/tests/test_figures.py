@@ -126,6 +126,9 @@ class ResearchFigureTests(unittest.TestCase):
         self.assertGreater(max(centers), min(centers))
         changes_made = 0
         for node in tree.getroot().iter():
+            if node.tag == tag("text"):
+                node.attrib.pop("font-weight", None)
+                node.set("font-family", "ArialMT")
             if node.get("id", "").startswith("rf-bar-"):
                 for path in node.iter(tag("path")):
                     path.set("style", path.get("style", "").replace("#1b5687", "#147261"))
@@ -134,7 +137,7 @@ class ResearchFigureTests(unittest.TestCase):
         edit = self.path / "edit.svg"
         tree.write(edit, encoding="utf-8")
         recovered, review, count = learn_overrides(svg, edit)
-        self.assertEqual(recovered["series:526573706f6e7365"], "#147261")
+        self.assertEqual(recovered, {"series:526573706f6e7365": "#147261"})
         self.assertFalse(review)
         self.assertGreater(count, 5)
         with patch.object(sys, "argv", ["render_figure", "plot", str(svg.with_suffix(".settings.json")),

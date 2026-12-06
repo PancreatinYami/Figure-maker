@@ -1,8 +1,12 @@
 # Research figure command guide
 
+In this project, invoke the Codex skill with `$research-figure` followed by your plotting request.
+
 ## What to specify in a request
 
-Give the file and plot type. For Excel, provide **sheet and cell range**, including the header row. If the range has no header, say so. Give actual column names or Excel column letters, and say which axis each series uses if the choice is ambiguous.
+Give the file and plot type. For Excel, provide **sheet and cell range**, including the header row. If the range has no header, say so. Give actual column names or Excel column letters.
+
+Give the displayed X and Y titles and units when they differ from the file headers or their meaning could be unclear. For multiple Y axes, state which series uses each axis. If the data mapping, title, unit, or scale is ambiguous, the skill will ask for clarification before drawing. To intentionally leave an axis title blank, say so in the request.
 
 | Plot | Required information |
 |---|---|
@@ -13,11 +17,11 @@ Give the file and plot type. For Excel, provide **sheet and cell range**, includ
 | Box, violin | X groups and individual Y measurements, one value per row. |
 | Heatmap | Row labels, column labels, and values. Supply a matrix or long table. |
 
-Useful optional inputs include axis labels and units, axis limits and tick steps, category order, a named style, a figure size, and what to copy from a previous figure.
+Useful optional inputs include axis limits and tick steps, category order, a named style, a figure size, and what to copy from a previous figure.
 
-> `Sheet1!R15:T21`로 그룹 막대를 그려줘. R열을 X로, `Trp`와 `Product`를 각 막대로 써줘. 각 그룹은 singlicate야. 이전 그림과 가로폭을 맞춰줘.
+> `Sheet1!R15:T21`로 그룹 막대를 그려줘. R열을 X로, `Trp`와 `Product`를 각 막대로 써줘. 각 그룹은 singlicate야. 축 제목은 생략하고 이전 그림과 가로폭을 맞춰줘.
 
-> `Measurements!A1:G4`에서 `Group`별로 `Average`와 `STDEV`를 그리고 `Rep1`–`Rep4`를 막대 옆에 표시해줘. `Measurements!A7:B19`의 원자료로 지정한 세 그룹의 일원 ANOVA도 해줘.
+> `Measurements!A1:G4`에서 `Group`별로 `Average`와 `STDEV`를 그리고 `Rep1`–`Rep4`를 막대 옆에 표시해줘. X축 제목은 `Treatment`, Y축 제목은 `Response (a.u.)`로 해줘. `Measurements!A7:B19`의 원자료로 지정한 세 그룹의 일원 ANOVA도 해줘.
 
 ## Recipe and render
 
@@ -50,7 +54,7 @@ python3 research-figure/scripts/render_figure.py plot input.json --match-width p
 For a CSV source, use `{"file":"data.csv"}`. Set `"header":false` for a headerless table and refer to Excel columns by `@<letter>` or CSV columns by `"1"`, `"2"`, and so forth. Excel formula cells use the value saved in the workbook. If that value is missing, provide a saved calculation or paste the values into the specified cells.
 
 - **Layers** use `kind`, `y`, and optionally `label`, `source`, `x`, `axis`, `color`, `marker`, and `linestyle`. A bar takes `error` for the SD column and `replicates` for replicate columns in the same rows. The X tick centers the bar or the group of bar positions. Replicate dots default to 4 pt in diameter and sit 1 pt from the right edge, spreading rightward as needed. Set `bar_replicate_diameter_pt` and `bar_replicate_gap_pt` in style overrides to adjust them. A box accepts `whisker_iqr`; a violin and a line accept `show_points`.
-- **Axes** use `figure.x` and an ordered `figure.y_axes` list. Give each Y axis an `id` and an optional `label`. The first is left. Up to three additional axes are right, moving outward in list order. Use `scale`, `limits`, `ticks`, `step`, or `cross_at` as needed. Category X uses input order unless `order` is given. Numeric X and dates retain their actual spacing.
+- **Axes** use `figure.x` and an ordered `figure.y_axes` list. Use `label` for the confirmed title and unit on each axis. Give each Y axis an `id`. The first is left. Up to three additional axes are right, moving outward in list order. Use `scale`, `limits`, `ticks`, `step`, or `cross_at` as needed. Category X uses input order unless `order` is given. Numeric X and dates retain their actual spacing.
 - **Heatmap** uses one layer. For a matrix specify `rows` and `columns`. For a long table specify `x`, `y`, and `value`. Optional settings include `cmap`, `center`, `color_limits`, `annotations` and `color_label`.
 - **Figure size** is `compact` (85 × 65 mm), `standard` (120 × 80 mm), `wide` (180 × 100 mm), or `[width_mm,height_mm]`. Use `--match-width` and `--match-height` independently. Titles, ticks, and marks keep their point sizes.
 - **Style** sets `preset`, optional `personal` and `paper` names, and per-figure `overrides`. Built-in visual presets include `grouped-open`, `bar-reference`, `dual-y-replicates`, `fold-change-box`, `comparison-scatter`, `log-value-scatter`, and `diverging-heatmap`. The recipe stores the resolved style for repeatability. Use `--refresh-style` to reapply the library.
