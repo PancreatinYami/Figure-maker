@@ -1,6 +1,6 @@
 ---
 name: research-figure
-description: Create or regenerate research article plots from specified CSV columns or Excel sheet ranges as Illustrator-editable SVG, optionally export statistical tests to Excel, and save reusable figure and style settings.
+description: Create or regenerate research article plots from CSV or Excel as Illustrator-editable SVG, optionally export statistical tests to Excel, and build reusable figure styles from reference images or SVG edits.
 ---
 
 # Research Figure
@@ -11,6 +11,7 @@ Use [the command guide](references/commands.md) for the required inputs by plot 
 2. Write a JSON recipe with named sources, figure layers, and any explicitly requested tests. Use supplied means and SD for bars. For confirmed single observations, set `single_observation` and omit the error column. Read raw observations for tests and confirm what counts as an independent sample or how pairs are matched.
 3. Run `python3 <skill>/scripts/render_figure.py plot RECIPE --output FIGURE.svg`. Install requirements in the project's selected environment when needed. Preserve the source workbook and return the SVG, resolved settings, and the Excel results workbook when statistics were requested. Inspect omitted or undefined tests and mention their reasons.
 4. Regenerate with saved settings and `--data`. Apply `--match-width` or `--match-height` to reuse either artboard dimension. Keep the resolved style unless asked to apply the latest preset.
-5. To reuse edits, compare the edited and original SVG with `learn`. Use the exact same objects when their IDs survive export. Review ambiguous or one-off edits with the user before promoting them to a shared preset. For a screenshot or an export with changed IDs, use its appearance as a reference and confirm settings whose exact values are unclear.
+5. To create a style from a reference image, inspect the image and write JSON overrides for visible choices such as palette, frame, grid, font weight, and legend. Use the supported keys in `scripts/figure_style.py`. Keep defaults for unverified physical sizes and font details unless the user supplies them or asks for estimates. Keep the styling reusable by taking data, labels, units, scales, and axis ranges from the current figure request. Save the overrides with `save-style`, using the requested library and a named personal or paper preset.
+6. To reuse Illustrator edits, compare the edited and original SVG with `learn`. Use the exact same objects when their IDs survive export. Review ambiguous or one-off edits before promoting them to a shared preset. Use the reference-image workflow when object IDs are unavailable.
 
 Before delivery, inspect the SVG artboard size and visible labels. Spot-check mapped data values, editable text, individual SVG marks, and the sources and sample counts recorded for statistical results.

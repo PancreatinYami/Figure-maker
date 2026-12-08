@@ -54,10 +54,11 @@ python3 research-figure/scripts/render_figure.py plot input.json --match-width p
 For a CSV source, use `{"file":"data.csv"}`. Set `"header":false` for a headerless table and refer to Excel columns by `@<letter>` or CSV columns by `"1"`, `"2"`, and so forth. Excel formula cells use the value saved in the workbook. If that value is missing, provide a saved calculation or paste the values into the specified cells.
 
 - **Layers** use `kind`, `y`, and optionally `label`, `source`, `x`, `axis`, `color`, `marker`, and `linestyle`. A bar takes `error` for the SD column and `replicates` for replicate columns in the same rows. The X tick centers the bar or the group of bar positions. Replicate dots default to 4 pt in diameter and sit 1 pt from the right edge, spreading rightward as needed. Set `bar_replicate_diameter_pt` and `bar_replicate_gap_pt` in style overrides to adjust them. A box accepts `whisker_iqr`; a violin and a line accept `show_points`.
+- **Editable bars** are individual SVG paths with geometry trimmed at the plot boundaries. Select a bar directly in Illustrator to change its shape, fill, or stroke.
 - **Axes** use `figure.x` and an ordered `figure.y_axes` list. Use `label` for the confirmed title and unit on each axis. Give each Y axis an `id`. The first is left. Up to three additional axes are right, moving outward in list order. Use `scale`, `limits`, `ticks`, `step`, or `cross_at` as needed. Category X uses input order unless `order` is given. Numeric X and dates retain their actual spacing.
 - **Heatmap** uses one layer. For a matrix specify `rows` and `columns`. For a long table specify `x`, `y`, and `value`. Optional settings include `cmap`, `center`, `color_limits`, `annotations` and `color_label`.
 - **Figure size** is `compact` (85 × 65 mm), `standard` (120 × 80 mm), `wide` (180 × 100 mm), or `[width_mm,height_mm]`. Use `--match-width` and `--match-height` independently. Titles, ticks, and marks keep their point sizes.
-- **Style** sets `preset`, optional `personal` and `paper` names, and per-figure `overrides`. Built-in visual presets include `grouped-open`, `bar-reference`, `dual-y-replicates`, `fold-change-box`, `comparison-scatter`, `log-value-scatter`, and `diverging-heatmap`. The recipe stores the resolved style for repeatability. Use `--refresh-style` to reapply the library.
+- **Style** sets `preset`, optional `personal` and `paper` names, and per-figure `overrides`. Built-in visual presets include `grouped-open`, `bar-reference`, `dual-y-replicates`, `fold-change-box`, `comparison-scatter`, `log-value-scatter`, and `diverging-heatmap`. The recipe stores the resolved style for repeatability.
 
 ## Statistical tests and the companion Excel file
 
@@ -89,13 +90,50 @@ The default hypothesis is two-sided for t-tests and correlations. Specify `alter
 
 A recipe with tests writes `figure.stats.xlsx` alongside the SVG. Its sheets contain the requested tests and sample counts, group descriptives, and selected source regions. `--stats-output` sets the destination. Sample counts and test status should be checked before reporting results in an article.
 
+## Store and select reusable styles
+
+Keep named presets under `<library>/personal/<name>.json` or `<library>/paper/<name>.json`. The bundled `styles/` location is the default. Set `style.library` to use a shared library or a library belonging to a particular project.
+
+```json
+{
+  "style": {
+    "library": "../shared-figure-styles",
+    "personal": "lab",
+    "paper": "paper-2026"
+  }
+}
+```
+
+An absolute library path works from any recipe location. Relative paths in a recipe are resolved from that recipe's folder and carried into the saved figure settings. The CLI accepts `--style-library DIRECTORY` to select a different library relative to the shell's working directory or by absolute path. Styles apply in this order: built-in preset, personal preset, paper preset, and per-figure overrides. Use `--refresh-style` to reload named styles when replaying a saved figure. Passing `--style-library` also reloads the named styles.
+
+## Save a style from a reference image
+
+Give the reference image, the preset name and scope, and the destination library if you want to choose its location. For example, “이 이미지 스타일을 논문용 `paper-2026`으로 만들어서 `~/Documents/figure-styles`에 저장해줘.”
+
+The skill inspects the image and writes the appearance settings it can read, such as the palette, frame, legend position, and whether grid lines are visible. It uses confirmed measurements or user-provided values for physical dimensions and keeps the figure defaults for uncertain values. The same preset can then be applied to any suitable dataset. Data mapping and the wording and units of axis labels come from each new plotting request.
+
+The generated file may contain overrides like these:
+
+```json
+{
+  "frame": "open",
+  "grid": false,
+  "palette": ["#1e477a", "#5d4677"],
+  "legend_location": "below"
+}
+```
+
+```sh
+python3 research-figure/scripts/render_figure.py save-style overrides.json --scope paper --name paper-2026 --style-library ~/Documents/figure-styles
+```
+
 ## Save repeatable Illustrator edits as a style
 
 Export the edited artboard to SVG with editable text, choose **Object IDs → Layer Names**, and preserve the original artboard dimensions. Compare both files to see which changes can become reusable settings.
 
 ```sh
 python3 research-figure/scripts/render_figure.py learn original.svg edited.svg
-python3 research-figure/scripts/render_figure.py learn original.svg edited.svg --apply --scope paper --name paper-2026
+python3 research-figure/scripts/render_figure.py learn original.svg edited.svg --apply --scope paper --name paper-2026 --style-library ~/Documents/figure-styles
 ```
 
 Apply a saved preset with `"style":{"paper":"paper-2026"}`, or use `personal` for an author-specific preset. The comparison reads matched object styles including color, stroke width, and font settings. When a change affects only some matched objects, review the intended scope and enter the rule in that preset or the figure recipe. Use the same style files to capture visual reference rules that need a manual mapping, such as marker shape, legend placement, or frame visibility.

@@ -22,9 +22,14 @@ from synthetic_example import generate
 from unittest.mock import patch
 
 
-def bar_edges(group):
+def path_coordinates(group):
     outline = group.find(tag("path")).get("d")
-    xs = [float(value) for value in re.findall(r"-?\d+(?:\.\d+)?", outline)[::2]]
+    coordinates = [float(value) for value in re.findall(r"-?\d+(?:\.\d+)?", outline)]
+    return coordinates[::2], coordinates[1::2]
+
+
+def bar_edges(group):
+    xs, _ = path_coordinates(group)
     return min(xs), max(xs)
 
 
@@ -95,6 +100,60 @@ class ResearchFigureTests(unittest.TestCase):
                    if node.get("id", "").startswith("rf-bar-")]
         self.assertEqual(len(centers), 2)
         self.assertAlmostEqual(sum(centers) / 2, float(tick.get("x")), places=5)
+
+    def test_bar_geometry_respects_axis_limits_without_masks(self):
+        table = Table(("X", "Y"), [(0, 3), (1, -2), (3, 4)], 2, 1, "synthetic")
+        layers = [{"kind": "bar", "y": "Y", "single_observation": True}]
+        figure = {"x": {"column": "X", "limits": [-.1, 1.1]},
+                  "y_axes": [{"id": "left", "limits": [-1, 2]}]}
+        root = self.svg("trimmed", layers, table, figure)
+        bars = [node for node in root.iter() if node.get("id", "").startswith("rf-bar-")]
+        self.assertEqual(len(bars), 2)
+        for bar in bars:
+            self.assertIsNone(bar.find(tag("path")).get("clip-path"))
+        left, top = path_coordinates(root.find(".//*[@id='rf-frame-0-top']"))
+        right, bottom = path_coordinates(root.find(".//*[@id='rf-frame-0-bottom']"))
+        positive, negative = [path_coordinates(bar) for bar in bars]
+        self.assertAlmostEqual(min(positive[0]), min(left), places=5)
+        self.assertAlmostEqual(min(positive[1]), min(top), places=5)
+        self.assertAlmostEqual(max(negative[0]), max(right), places=5)
+        self.assertAlmostEqual(max(negative[1]), max(bottom), places=5)
+
+    def test_shared_style_library_with_saved_figure(self):
+        def run(*args):
+            with patch.object(sys, "argv", ["render_figure", *map(str, args)]):
+                main()
+
+        recipe = generate(self.path / "project")
+        library = self.path / "shared-styles"
+        draft = self.path / "overrides.json"
+        draft.write_text('{"frame":"open","palette":["#1e477a"],"tick_font_pt":9}')
+        run("save-style", draft, "--scope", "personal", "--name", "lab", "--style-library", library)
+        draft.write_text('{"palette":["#5d4677"]}')
+        run("save-style", draft, "--scope", "paper", "--name", "paper-a", "--style-library", library)
+
+        spec = json.loads(recipe.read_text())
+        spec["style"] = {"library": "../shared-styles", "personal": "lab", "paper": "paper-a"}
+        spec.pop("analysis")
+        recipe.write_text(json.dumps(spec))
+        output = self.path / "exports" / "figures" / "styled.svg"
+        run("plot", recipe, "--output", output)
+        settings = output.with_suffix(".settings.json")
+        saved = json.loads(settings.read_text())
+        self.assertEqual(saved["style"]["library"], "../../shared-styles")
+        self.assertEqual(saved["resolved_style"]["frame"], "open")
+        self.assertEqual(saved["resolved_style"]["tick_font_pt"], 9)
+        self.assertIn("#5d4677", output.read_text())
+
+        alternate = self.path / "other-styles"
+        shutil.copytree(library, alternate)
+        draft.write_text('{"palette":["#147261"]}')
+        run("save-style", draft, "--scope", "paper", "--name", "paper-a", "--style-library", alternate)
+        replay = self.path / "replay.svg"
+        run("plot", settings, "--output", replay, "--refresh-style")
+        self.assertIn("#5d4677", replay.read_text())
+        run("plot", settings, "--output", replay, "--style-library", alternate)
+        self.assertIn("#147261", replay.read_text())
 
     def test_excel_workflow_and_style_changes(self):
         recipe = generate(self.path)

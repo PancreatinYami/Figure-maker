@@ -51,28 +51,31 @@ def merge_style(base, overrides):
         raise ValueError(f"Unknown style keys: {', '.join(sorted(unknown))}")
     merged = dict(base)
     for key, value in overrides.items():
-        merged[key] = {**merged[key], **value} if isinstance(merged[key], dict) else value
+        merged[key] = {**merged.get(key, {}), **value} if isinstance(BASE[key], dict) else value
     return merged
 
 
-def style_path(scope, name):
+def style_path(scope, name, library=None):
     if scope not in {"personal", "paper"} or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):
         raise ValueError("A style needs scope personal or paper and a name using letters, numbers, - or _")
-    return STYLE_DIR / scope / f"{name}.json"
+    return (STYLE_DIR if library is None else Path(library).expanduser()) / scope / f"{name}.json"
 
 
 def read_style(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    style = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(style, dict):
+        raise ValueError(f"{path}: a style must be a JSON object")
+    return style
 
 
-def resolve_style(spec, kind, refresh=False):
+def resolve_style(spec, kind, refresh=False, *, library=None):
     if "resolved_style" in spec and not refresh:
         return merge_style(BASE, spec["resolved_style"])
     choice = spec.get("style", {})
     style = merge_style(BASE, BUILTINS[choice.get("preset", kind)])
     for scope in ("personal", "paper"):
         if scope in choice:
-            style = merge_style(style, read_style(style_path(scope, choice[scope])))
+            style = merge_style(style, read_style(style_path(scope, choice[scope], library)))
     return merge_style(style, choice.get("overrides", {}))
 
 

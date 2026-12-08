@@ -12,6 +12,7 @@ import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.colors import Normalize, TwoSlopeNorm, to_rgb
+from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch, Rectangle
@@ -414,8 +415,27 @@ def render_cartesian(fig, figure, tables, default_source, style):
         line.remove()
         axes[-1].add_line(line)
     for index, ax in enumerate(axes):
+        trim_bars_to_axes(ax)
         set_gid(ax.get_xticklabels(), f"rf-ticklabel-{index}-x")
         set_gid(ax.get_yticklabels(), f"rf-ticklabel-{index}-y")
+
+
+def trim_bars_to_axes(ax):
+    """Export each visible bar as one editable path without an SVG clip path."""
+    x_min, x_max = sorted(ax.get_xlim())
+    y_min, y_max = sorted(ax.get_ylim())
+    for container in ax.containers:
+        if not isinstance(container, BarContainer):
+            continue
+        for bar in container.patches:
+            bounds = bar.get_bbox()
+            left, right = max(bounds.xmin, x_min), min(bounds.xmax, x_max)
+            bottom, top = max(bounds.ymin, y_min), min(bounds.ymax, y_max)
+            if left > right or bottom > top:
+                bar.set_visible(False)
+                continue
+            bar.set_bounds(left, bottom, right - left, top - bottom)
+            bar.set_clip_on(False)
 
 
 def set_bar_limit(ax, layers, axis_id, primary_id):
