@@ -16,6 +16,23 @@ python -m pip install -r research-figure/requirements.txt
 
 이미 받아둔 저장소를 업데이트할 때는 `Figure-maker` 폴더에서 `git pull`을 실행하세요.
 
+### Codex에서 스킬 사용하기
+
+클론한 `Figure-maker` 또는 같은 저장소의 하위 폴더를 Codex에서 열면 프로젝트에 포함된 `$research-figure`를 바로 호출할 수 있습니다.
+
+다른 작업 폴더에서도 `$research-figure`를 호출하려면 `research-figure/` 폴더 전체를 사용자 전역 스킬 폴더에 복사하세요. 클론한 `Figure-maker` 폴더에서 한 번 실행합니다.
+
+```sh
+mkdir -p ~/.codex/skills
+cp -R research-figure ~/.codex/skills/
+```
+
+복사 후 `~/.codex/skills/research-figure/SKILL.md`에 스킬 지침이 있고, 같은 폴더에 실행 스크립트와 참고 자료도 들어 있습니다. `CODEX_HOME`을 따로 설정한 경우에는 `$CODEX_HOME/skills/`에 복사하세요. `git pull`로 새 버전을 받으면 전역 복사본도 갱신하세요.
+
+다른 폴더에서 그림을 만들 때도 의존성이 설치된 Python을 사용하세요. 위에서 만든 가상환경을 쓰려면 `Figure-maker/.venv/bin/python`의 절대 경로를 Codex에 알려주면 됩니다.
+
+다른 프로젝트 한 곳에 등록하려면 `research-figure/` 폴더 전체를 그 프로젝트의 `.agents/skills/research-figure/`에 두세요.
+
 ## 내 데이터로 그리기
 
 Codex에서 작업 폴더를 열고 `$research-figure`를 입력하세요. 스킬 이름만 입력하면 첫 요청 예시가 표시됩니다. Excel은 시트·셀 범위와 X·Y 열을, CSV는 사용할 열을 지정하세요. 그래프 종류와 축 제목·단위도 함께 적으면 됩니다.
@@ -48,7 +65,5 @@ Codex에서 작업 폴더를 열고 `$research-figure`를 입력하세요. 스�
 `figure-references/`에 참고 이미지나 SVG를 넣고 “`example.png`를 참고해서 논문 스타일 `paper-a`를 만들어줘”라고 요청하세요. 스킬이 색상·테두리·범례 위치 등을 `figure-styles/paper/paper-a.json`에 저장합니다. 개인 스타일은 `figure-styles/personal/`에 들어갑니다. 이후에는 “논문 스타일 `paper-a`로 그려줘”라고 지정하면 됩니다.
 
 여러 프로젝트에 같은 스타일을 쓰려면 더 상위 폴더의 공용 `figure-styles/` 경로를 지정하세요.
-
-다른 프로젝트에서 사용하려면 `research-figure/` 폴더 전체를 그 프로젝트의 `.agents/skills/research-figure/`에 두세요.
 
 [빠른 사용 매뉴얼](research-figure/references/quick-start.md) · [상세 명령 가이드](research-figure/references/commands.md)
