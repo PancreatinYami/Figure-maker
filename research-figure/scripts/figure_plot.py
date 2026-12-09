@@ -16,6 +16,7 @@ from matplotlib.colors import Normalize, TwoSlopeNorm, to_rgb
 from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
+from matplotlib.markers import MarkerStyle
 from matplotlib.patches import Patch, Rectangle
 
 from figure_svg import rewrite_svg
@@ -36,6 +37,11 @@ class Swarm:
     marker: str
     gid: str
     bar_clearance_pt: Optional[float] = None
+    visible: bool = True
+
+    def has_zero_on_boundary(self):
+        return (self.bar_clearance_pt is not None and 0 in self.values
+                and 0 in self.axis.get_ylim())
 
 
 def unique(items):
@@ -97,10 +103,10 @@ def decorate(ax, style, sides, index):
         axis.labelpad = style["label_pad_pt"]
 
 
-def fit_layout(fig, axes, style, below=None):
+def fit_layout(fig, axes, style, below=None, marker_pad_pt=0):
     """Allocate margins in physical units using the measured glyph boundaries."""
     width, height = fig.get_size_inches() * fig.dpi
-    pad = style["canvas_pad_pt"] * fig.dpi / 72
+    pad = max(style["canvas_pad_pt"], marker_pad_pt) * fig.dpi / 72
     gap = style["axis_gap_pt"] * fig.dpi / 72
     offsets = [0] * (len(axes) - 1)
     box = [0.13, 0.15, 0.72, 0.76]
@@ -166,9 +172,44 @@ def swarm_positions(swarm, diameter):
     return locations
 
 
-def point_artist(ax, x, y, marker, diameter, fill, edge, edge_width, gid, order=5):
+def point_artist(ax, x, y, marker, diameter, fill, edge, edge_width, gid, order=5, *, clip_on=True):
     return ax.scatter(x, y, s=diameter ** 2, marker=marker, facecolor=fill, edgecolor=edge,
-                      linewidth=edge_width, gid=gid, zorder=order)
+                      linewidth=edge_width, gid=gid, zorder=order, clip_on=clip_on)
+
+
+def baseline_marker_pad(swarms, style):
+    pad = 0
+    for shape in unique(swarm.marker for swarm in swarms if swarm.has_zero_on_boundary()):
+        marker = MarkerStyle(mpl.rcParams["scatter.marker"] if shape is None else shape)
+        path = marker.get_path()
+        if not len(path.vertices):
+            continue
+        bounds = path.get_extents(marker.get_transform())
+        radius = max(abs(bound) for bound in bounds.extents) * style["bar_replicate_diameter_pt"]
+        # Allow for the marker stroke as well as its path.
+        pad = max(pad, radius + style["point_edge_pt"] / 2)
+    return pad
+
+
+def plot_swarm(swarm, style):
+    if not swarm.visible:
+        return
+    diameter_key = "bar_replicate_diameter_pt" if swarm.bar_clearance_pt is not None else "replicate_diameter_pt"
+    diameter = style[diameter_key]
+    appearance = (swarm.marker, diameter, style["replicate_fill"], style["point_edge_color"], style["point_edge_pt"])
+    xs = swarm_positions(swarm, diameter + style["point_edge_pt"])
+    regular, baseline = [], []
+    if swarm.has_zero_on_boundary():
+        left, right = sorted(swarm.axis.get_xlim())
+        for x, y in zip(xs, swarm.values):
+            points = baseline if y == 0 and left <= x <= right else regular
+            points.append((x, y))
+    else:
+        regular = list(zip(xs, swarm.values))
+    if regular:
+        point_artist(swarm.axis, *zip(*regular), *appearance, swarm.gid)
+    if baseline:
+        point_artist(swarm.axis, *zip(*baseline), *appearance, f"{swarm.gid}-baseline", clip_on=False)
 
 
 def axis_values(table, column, scale):
@@ -200,9 +241,9 @@ def style_for_layers(layers, style):
     return result
 
 
-def bar_has_points(layer):
+def bar_has_replicates(layer):
     return bool(layer.get("replicates") or layer.get("replicate_data")
-                or layer.get("aggregation") == "mean_sd" and layer.get("show_points", True))
+                or layer.get("aggregation") == "mean_sd")
 
 
 def samples_by_x(x, values):
@@ -223,8 +264,7 @@ def bar_measurements(layer, table, x, separate_points):
         if any(len(values) < 2 for values in groups.values()):
             raise ValueError("Mean and sample SD require at least two measurements for every bar")
         samples = list(groups.values())
-        points = samples if layer.get("show_points", True) else None
-        return list(groups), [mean(v) for v in samples], [stdev(v) for v in samples], points
+        return list(groups), [mean(v) for v in samples], [stdev(v) for v in samples], samples
 
     if len(x) != len(set(x)):
         raise ValueError("Each bar series needs one summary row per X value")
@@ -267,9 +307,10 @@ def plot_bar(ax, layer, table, x, style, color, marker, gid, slot, swarms, separ
                 end = position + direction * lane_end
                 clearance = style["bar_edge_pt"] / 2 + style["bar_replicate_gap_pt"]
                 swarms.append(Swarm(ax, start, start, end, values, marker,
-                                    f"rf-replicate-{gid}-{len(swarms)}", clearance))
+                                    f"rf-replicate-{gid}-{len(swarms)}", clearance,
+                                    visible=layer.get("show_points", True)))
                 ax.update_datalim([(position, value) for value in values])
-                ax.autoscale_view()
+        ax.autoscale_view()
     return Patch(facecolor=color, edgecolor=style["bar_edge_color"], linewidth=style["bar_edge_pt"])
 
 
@@ -386,7 +427,7 @@ def render_cartesian(fig, figure, tables, default_source, style):
             raise ValueError("The category order must list each input category exactly once")
         positions = {name: index for index, name in enumerate(categories)}
         primary.set_xticks(list(positions.values()), categories, rotation=xconfig.get("rotation", 0))
-        primary.set_xlim(-.5, len(categories) - .5)
+        primary.set_xlim(xconfig.get("limits", [-.5, len(categories) - .5]))
         raw_x = [[positions[value] for value in values] for values in raw_x]
     elif xconfig.get("rotation"):
         primary.tick_params(axis="x", labelrotation=xconfig["rotation"])
@@ -398,7 +439,7 @@ def render_cartesian(fig, figure, tables, default_source, style):
     count = len(bar_layers)
     bar_slot = spacing * style["bar_group_width"] / max(1, count)
     usable_width = bar_slot * (1 - style["bar_slot_gap"])
-    bar_widths = [usable_width * (1 - style["bar_replicate_slot"]) if bar_has_points(layer)
+    bar_widths = [usable_width * (1 - style["bar_replicate_slot"]) if bar_has_replicates(layer)
                   else usable_width for layer in bar_layers]
     bar_index = 0
     swarms, handles, labels, overlay_lines = [], [], [], []
@@ -440,11 +481,8 @@ def render_cartesian(fig, figure, tables, default_source, style):
         line(reference["value"], linestyle=reference.get("linestyle", "--"),
              color=reference.get("color", "#808080"), linewidth=reference.get("width_pt", style["line_pt"]),
              gid=f"rf-reference-{index}", zorder=3)
-    if specs[0].get("limits") is None:
-        set_bar_limit(primary, layers, ids[0], ids[0])
-    for ax, config in zip(axes[1:], specs[1:]):
-        if config.get("limits") is None:
-            set_bar_limit(ax, layers, config["id"], ids[0])
+    for ax in axes:
+        set_bar_limit(ax)
 
     legend = None
     below = style["legend_location"] == "below"
@@ -456,13 +494,11 @@ def render_cartesian(fig, figure, tables, default_source, style):
             legend = axes[-1].legend(handles, labels, loc=style["legend_location"],
                                      fontsize=style["legend_font_pt"], frameon=False)
         set_gid(legend.get_texts(), "rf-legend")
-    fit_layout(fig, axes, style, legend if below else None)
+    fit_layout(fig, axes, style, legend if below else None, marker_pad_pt=baseline_marker_pad(swarms, style))
+    for ax in axes:
+        ax.set_autoscale_on(False)
     for swarm in swarms:
-        diameter = (style["bar_replicate_diameter_pt"] if swarm.bar_clearance_pt is not None
-                    else style["replicate_diameter_pt"])
-        xs = swarm_positions(swarm, diameter + style["point_edge_pt"])
-        point_artist(swarm.axis, xs, swarm.values, swarm.marker, diameter, style["replicate_fill"],
-                     style["point_edge_color"], style["point_edge_pt"], swarm.gid)
+        plot_swarm(swarm, style)
     for line in overlay_lines:
         # Keep its scale and clipping while drawing it above bars on every Y axis.
         line.remove()
@@ -491,12 +527,13 @@ def trim_bars_to_axes(ax):
             bar.set_clip_on(False)
 
 
-def set_bar_limit(ax, layers, axis_id, primary_id):
-    if any(layer["kind"] == "bar" and layer.get("axis", primary_id) == axis_id for layer in layers):
-        lower, upper = ax.get_ylim()
-        all_positive = ax.dataLim.ymin >= 0
-        all_negative = ax.dataLim.ymax <= 0 and not all_positive
-        ax.set_ylim(0 if all_positive else min(0, lower), 0 if all_negative else max(0, upper))
+def set_bar_limit(ax):
+    if not ax.get_autoscaley_on() or not any(isinstance(c, BarContainer) for c in ax.containers):
+        return
+    if ax.dataLim.ymin >= 0:
+        ax.set_ylim(bottom=0)
+    elif ax.dataLim.ymax <= 0:
+        ax.set_ylim(top=0)
 
 
 def heatmap_values(table, layer):

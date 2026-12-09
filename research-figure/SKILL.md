@@ -17,6 +17,16 @@ When invoked by name alone or asked how to start, show the [quick-start manual](
 6. To create a style from a reference image, inspect the image and write JSON overrides for visible choices such as palette, frame, grid, font weight, and legend. Use the supported keys in `scripts/figure_style.py`. Keep defaults for unverified physical sizes and font details unless the user supplies them or asks for estimates. Keep the styling reusable by taking data, labels, units, scales, and axis ranges from the current figure request. Save the overrides with `save-style` and a named personal or paper preset.
 7. To reuse Illustrator edits, compare the edited and original SVG with `learn`. Use the exact same objects when their IDs survive export. Review ambiguous or one-off edits before promoting them to a shared preset. Use the reference-image workflow when object IDs are unavailable.
 
+### Axis limits and paired bar figures
+
+Honor the requested axis limits and scale. For a linear value axis with bars and automatic limits, put 0 at the lower end when the plotted values are all nonnegative and at the upper end when they are all nonpositive. A series of all zeros starts at 0. Include error-bar endpoints, replicates, and other data on the same axis when determining the range. Mixed signs put 0 inside the range. Use data-driven limits for axes without a zero-baseline series, such as scatter and box plots.
+
+Keep a bar replicate at exactly 0 centered on the baseline and fully visible when 0 is an axis endpoint. For paired bar figures with and without dots, use the same recipe, size, and style. Keep the replicate mapping in both variants and set `show_points: false` on the bar layers of the plain variant so both use the same axis limits and bar geometry.
+
+### Choosing a style
+
+Use the built-in defaults for a new figure with no style request. The default bar frame is a closed box. Use a previous figure, SVG, settings file, or preset as a style source only when the user specifies the reference or asks to regenerate from saved settings. Treat matching Excel filenames, sheets, and cell ranges in the project or its parent folders as data context. If the requested reference is ambiguous, confirm it before applying it. If the user asks to match only a dimension, copy that dimension alone.
+
 For independent two-group t-tests, assume within-group normality. Choose Student's pooled test when equal population variances are justified and Welch's when group variances may differ. For classical one-way ANOVA with independent observations, within-group normality, and equal variances, run the requested `post_hoc` method. Use Tukey for all group pairs or Dunnett for treatment-versus-control comparisons. Confirm the control group when it is unclear.
 
 Before delivery, inspect the SVG artboard size and visible labels. Spot-check mapped data values, editable text, individual SVG marks, and the sources and sample counts recorded for statistical results.

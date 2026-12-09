@@ -14,10 +14,12 @@ from render_figure import main
 
 from figure_data import Table
 from excel_layouts import generate_layouts, measurements
-from figure_plot import render_figure
+from figure_plot import render_cartesian, render_figure
 from figure_stats import run_tests
 from figure_style import BASE
 from figure_svg import SVG, learn_overrides, tag
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
 from openpyxl import load_workbook
 from synthetic_example import generate
 from unittest.mock import patch
@@ -102,6 +104,67 @@ class ResearchFigureTests(unittest.TestCase):
         self.assertEqual(len(centers), 2)
         self.assertAlmostEqual(sum(centers) / 2, float(tick.get("x")), places=5)
 
+    def test_zero_baseline_respects_data_range_and_explicit_axes(self):
+        def axes_for(layer, values, y_config=None, x_config=None):
+            table = Table(("X", "Y", "SD"), [(i, value, sd) for i, (value, sd) in enumerate(values)],
+                          2, 1, "synthetic")
+            fig = Figure(figsize=(5, 3))
+            FigureCanvasAgg(fig)
+            options = {"x": {"column": "X", **(x_config or {})}, "layers": [layer],
+                       "y_axes": [{"id": "left", **(y_config or {})}]}
+            render_cartesian(fig, options, {"main": table}, "main", BASE)
+            return fig.axes[0]
+
+        bar = {"kind": "bar", "y": "Y", "error": "SD"}
+        self.assertEqual(axes_for(bar, [(1, .1), (2, .2)]).get_ylim()[0], 0)
+        self.assertEqual(axes_for(bar, [(-1, .1), (-2, .2)]).get_ylim()[1], 0)
+        self.assertEqual(axes_for(bar, [(0, 0)]).get_ylim()[0], 0)
+        for values in ([(1, .1), (-2, .2)], [(1, 1.5), (2, .2)]):
+            low, high = axes_for(bar, values).get_ylim()
+            self.assertLess(low, 0)
+            self.assertGreater(high, 0)
+
+        ax = axes_for(bar, [(1, .1), (2, .2)], {"limits": [3, .5]},
+                      {"scale": "category", "limits": [-.4, .6]})
+        self.assertEqual(ax.get_ylim(), (3, .5))
+        self.assertEqual(ax.get_xlim(), (-.4, .6))
+        for kind in ("scatter", "box"):
+            ax = axes_for({"kind": kind, "y": "Y"}, [(1, 0), (2, 0)])
+            self.assertGreater(ax.get_ylim()[0], 0)
+        ax = axes_for({"kind": "scatter", "y": "Y"}, [(1, 0), (10, 0)],
+                      {"scale": "log", "limits": [.5, 20]})
+        self.assertEqual(ax.get_yscale(), "log")
+        self.assertEqual(ax.get_ylim(), (.5, 20))
+
+    def test_bar_variants_preserve_geometry_and_show_unclipped_zero_points(self):
+        layer = {"kind": "bar", "y": "Y", "error": "SD", "replicates": ["Rep1", "Rep2"]}
+        figure = {"x": {"column": "X", "scale": "linear"}}
+        for sign, edge in ((1, "bottom"), (-1, "top")):
+            with self.subTest(signed_values=sign):
+                table = Table(("X", "Y", "SD", "Rep1", "Rep2"),
+                              [(0, 2 * sign, .2, 0, 3 * sign), (1, 3 * sign, .3, 7 * sign, 3 * sign)],
+                              2, 1, "synthetic")
+                dotted = self.svg("dotted", [layer], table, figure)
+                plain = self.svg("plain", [{**layer, "show_points": False}], table, figure)
+                for prefix in ("rf-bar-", "rf-frame-", "rf-ticklabel-"):
+                    self.assertEqual([ET.tostring(node) for node in dotted.iter()
+                                      if node.get("id", "").startswith(prefix)],
+                                     [ET.tostring(node) for node in plain.iter()
+                                      if node.get("id", "").startswith(prefix)])
+                dots = [node for node in dotted.iter() if node.get("id", "").startswith("rf-replicate-")]
+                baseline = [node for node in dots if node.get("id").endswith("-baseline")]
+                self.assertEqual(len(baseline), 1)
+                self.assertTrue(all("clip-path" not in node.attrib for node in baseline[0].iter()))
+                point = baseline[0].find(f".//{tag('path')}")
+                _, center_y = map(float, point.get("transform").removeprefix("translate(").rstrip(")").split())
+                _, edge_y = path_coordinates(dotted.find(f".//*[@id='rf-frame-0-{edge}']"))
+                self.assertAlmostEqual(center_y, edge_y[0], places=5)
+                _, _, _, height = map(float, dotted.get("viewBox").split())
+                radius = (BASE["bar_replicate_diameter_pt"] + BASE["point_edge_pt"]) / 2
+                self.assertGreaterEqual(center_y - radius, 0)
+                self.assertLessEqual(center_y + radius, height)
+                self.assertFalse(any(node.get("id", "").startswith("rf-replicate-") for node in plain.iter()))
+
     def test_five_excel_layouts_produce_identical_bar_figures(self):
         layouts = generate_layouts(self.path)
         self.assertEqual(len(layouts), 5)
@@ -164,16 +227,28 @@ class ResearchFigureTests(unittest.TestCase):
         self.assertEqual(saved["resolved_style"]["frame"], "open")
         self.assertEqual(saved["resolved_style"]["tick_font_pt"], 9)
         self.assertIn("#5d4677", output.read_text())
+        self.assertIsNone(ET.parse(output).find(".//*[@id='rf-frame-0-top']"))
 
         alternate = self.path / "other-styles"
         shutil.copytree(library, alternate)
         draft.write_text('{"palette":["#147261"]}')
         run("save-style", draft, "--scope", "paper", "--name", "paper-a", "--style-library", alternate)
         replay = self.path / "replay.svg"
+        run("plot", settings, "--output", replay)
+        self.assertIn("#5d4677", replay.read_text())
         run("plot", settings, "--output", replay, "--refresh-style")
         self.assertIn("#5d4677", replay.read_text())
         run("plot", settings, "--output", replay, "--style-library", alternate)
         self.assertIn("#147261", replay.read_text())
+
+        spec.pop("style")
+        recipe.write_text(json.dumps(spec))
+        fresh = output.with_name("fresh.svg")
+        run("plot", recipe, "--output", fresh)
+        root = ET.parse(fresh).getroot()
+        self.assertEqual({node.get("id") for node in root.iter() if node.get("id", "").startswith("rf-frame-")},
+                         {f"rf-frame-0-{side}" for side in ("left", "right", "top", "bottom")})
+        self.assertIn(BASE["palette"][0], fresh.read_text())
 
     def test_excel_workflow_and_style_changes(self):
         recipe = generate(self.path)
