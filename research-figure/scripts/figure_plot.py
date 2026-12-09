@@ -597,6 +597,7 @@ def render_figure(figure, tables, default_source, style, size, output):
         raise ValueError("Specify one or more supported plot layers")
     with mpl.rc_context({"svg.fonttype": "none", "svg.hashsalt": "research-figure",
                          "font.family": style["font"], "font.weight": style["font_weight"],
+                         "font.size": style["font_size_pt"],
                          "axes.unicode_minus": True}):
         fig = Figure(figsize=np.asarray(size) / 25.4, dpi=144, facecolor=style["background"])
         FigureCanvasAgg(fig)

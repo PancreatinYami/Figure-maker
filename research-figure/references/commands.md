@@ -1,15 +1,6 @@
 # Research figure command guide
 
-## Quick start
-
-Type `$research-figure` in this project. Give the file, Excel sheet and range, plot type, and the columns for X, Y, and legend groups.
-
-> `$research-figure` `data.xlsx`의 `Summary!A1:G7`로 막대+점을 그려줘. X는 `Dose` 열, 범례는 `Treatment` 열을 써줘. Y는 `Average ± SD`, 점은 `Rep1`–`Rep3`이고, 축 제목은 `Dose (µM)`와 `Response (a.u.)`야. 크기는 120×80 mm, 글꼴은 Arial Bold로 해줘.
-
-- **그래프** 산점도, 선, 막대, 박스, 바이올린, 히트맵, 막대+점, 선+막대
-- **크기** 85×65, 120×80, 180×100 mm 또는 가로·세로 직접 지정. 기본은 120×80 mm
-- **글꼴·굵기** 기본 Arial Regular. 축 제목 9 pt, 눈금·범례 8 pt. 글자 굵기와 축·데이터 선 두께는 각각 지정 가능. 축과 데이터 선 기본 1.25 pt
-- **색상** 범주형 계열 기본은 [ggsci NPG NRC 10색](https://nanx.me/ggsci/reference/pal_npg.html). 히트맵은 값에 따라 연속 색상 사용
+See the [quick-start manual](quick-start.md) for the first request, example files, style references, and sharing the skill.
 
 ## What to specify in a request
 
@@ -81,6 +72,7 @@ For a tidy raw table, a source can use `"where":{"Treatment":"Control"}`. A laye
 - **Heatmap** uses one layer. For a matrix specify `rows` and `columns`. For a long table specify `x`, `y`, and `value`. Optional settings include `cmap`, `center`, `color_limits`, `annotations` and `color_label`.
 - **Figure size** is `compact` (85 × 65 mm), `standard` (120 × 80 mm), `wide` (180 × 100 mm), or `[width_mm,height_mm]`. Use `--match-width` and `--match-height` independently. Titles, ticks, and marks keep their point sizes.
 - **Style** sets `preset`, optional `personal` and `paper` names, and per-figure `overrides`. Built-in visual presets include `grouped-open`, `bar-reference`, `dual-y-replicates`, `fold-change-box`, `comparison-scatter`, `log-value-scatter`, and `diverging-heatmap`. The recipe stores the resolved style for repeatability.
+- **Typography** uses `font` and `font_weight`. Set `axis_font_pt` for titles, `tick_font_pt` for ticks and heatmap cell labels, and `legend_font_pt` for the legend. Use `font_size_pt` for generic text such as scientific scale factors.
 
 ## Statistical tests and the companion Excel file
 

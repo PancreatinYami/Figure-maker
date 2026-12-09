@@ -11,8 +11,9 @@ SIZES = {"compact": [85, 65], "standard": [120, 80], "wide": [180, 100]}
 NPG_COLORS = ["#e64b35", "#4dbbd5", "#00a087", "#3c5488", "#f39b7f",
               "#8491b4", "#91d1c2", "#dc0000", "#7e6148", "#b09c85"]
 BASE = {
-    "font": "Arial", "font_weight": "normal", "axis_font_pt": 9, "tick_font_pt": 8,
-    "legend_font_pt": 8, "frame": "closed", "axis_color": "#000000", "frame_pt": 1.25,
+    "font": "Arial", "font_weight": "normal", "font_size_pt": 11, "axis_font_pt": 10,
+    "tick_font_pt": 9, "legend_font_pt": 9, "frame": "closed",
+    "axis_color": "#000000", "frame_pt": 1.25,
     "tick_pt": 0.75, "tick_length_pt": 3, "minor_ticks": False, "minor_tick_length_pt": 1.5,
     "grid": False, "line_pt": 1.25, "point_diameter_pt": 3.5, "replicate_diameter_pt": 2.5,
     "point_edge_pt": 0.5, "point_edge_color": "#000000", "replicate_fill": "#ffffff",
@@ -72,7 +73,8 @@ def read_style(path):
 
 def resolve_style(spec, kind, refresh=False, *, library=None):
     if "resolved_style" in spec and not refresh:
-        return merge_style(BASE, spec["resolved_style"])
+        # Saved settings predating font_size_pt used Matplotlib's 10 pt fallback.
+        return merge_style({**BASE, "font_size_pt": 10}, spec["resolved_style"])
     choice = spec.get("style", {})
     style = merge_style(BASE, BUILTINS[choice.get("preset", kind)])
     for scope in ("personal", "paper"):
