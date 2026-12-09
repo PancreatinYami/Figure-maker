@@ -24,19 +24,6 @@ Codex에서 작업 폴더를 열고 `$research-figure`를 입력하세요. 스�
 
 산점도, 선, 막대, 상자, 바이올린, 히트맵과 막대+점, 선+막대를 지원합니다. 기본 글꼴은 Arial Regular이고, 축 제목은 10 pt, 눈금과 범례는 9 pt입니다.
 
-## 터미널에서 예제로 확인하기
-
-설치한 Python 환경에서 아래 명령을 실행하면 합성 Excel 데이터와 입력 설정을 만든 뒤, 예제 막대+점 그래프 하나를 그립니다.
-
-```sh
-python research-figure/tests/excel_layouts.py figure-output/demo
-python .agents/skills/research-figure/scripts/render_figure.py plot \
-  figure-output/demo/recipes/01_wide_summary_and_replicates.json \
-  --output figure-output/demo/figures/example.svg
-```
-
-결과는 `figure-output/demo/figures/example.svg`와 `example.settings.json`입니다. `recipes/`의 JSON은 그리기 전에 쓰는 입력 설정이고, `.settings.json`은 실제 적용된 설정을 기록해 새 데이터로 다시 그릴 때 쓰는 파일입니다.
-
 ## 참고 이미지와 내 스타일 두기
 
 그래프 작업 상위 폴더에 `figure-references/`와 `figure-styles/`를 나란히 만드세요.
@@ -56,4 +43,4 @@ python .agents/skills/research-figure/scripts/render_figure.py plot \
 
 다른 프로젝트에서 사용하려면 `research-figure/` 폴더 전체를 그 프로젝트의 `.agents/skills/research-figure/`에 두세요.
 
-[빠른 사용 매뉴얼](research-figure/references/quick-start.md) · [JSON, 명령줄, 통계 옵션](research-figure/references/commands.md)
+[빠른 사용 매뉴얼](research-figure/references/quick-start.md) · [상세 명령 가이드](research-figure/references/commands.md)

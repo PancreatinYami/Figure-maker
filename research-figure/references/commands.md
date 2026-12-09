@@ -80,6 +80,8 @@ CSV는 `{"file":"data.csv"}`로 지정합니다. 머리글이 없는 표는 `"he
 
 검정 종류, **원자료가 들어 있는 정확한 셀 범위**, 사용할 열, 비교할 그룹이나 짝을 알려주세요. 그래프와 통계가 서로 다른 범위를 읽으면 각각 이름이 있는 원본을 지정합니다. 독립 비교에서는 각 관측값이 검정의 실험 단위 하나에 해당해야 합니다. 대응 비교는 짝을 식별하는 ID 열을 지정하세요. 검정 설계가 모호하면 사용자에게 확인합니다.
 
+두 독립표본 t-검정은 모두 각 그룹의 모집단이 정규분포를 따른다고 가정합니다. **Student t-검정**은 두 모집단의 분산이 같다고 가정할 근거가 있을 때 사용합니다. **Welch t-검정**은 등분산 가정 없이 두 평균을 비교하므로 분산이 다르거나 같다고 보기 어려운 경우에 사용할 수 있습니다. [독립표본 t-검정의 가정](https://libguides.library.kent.edu/spss/independentttest) · [SciPy t-검정](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ttest_ind.html)
+
 JSON 설정의 `analysis` 배열에 검정을 추가합니다. 각 항목에는 결과 이름 `name`과 데이터 원본 이름 `source`를 지정할 수 있습니다. 관련 검정들을 함께 Holm 보정하려면 같은 `family`를 지정하세요.
 
 | 검정 | 설정 항목 |
@@ -87,7 +89,7 @@ JSON 설정의 `analysis` 배열에 검정을 추가합니다. 각 항목에는 
 | `welch_t` | 그룹 열 `group`, 측정값 열 `value`, 서로 독립인 두 그룹의 이름 `groups` |
 | `student_t` | 같은 항목을 지정하며 등분산을 가정하는 독립표본 t-검정에 사용 |
 | `paired_t` | 같은 항목과 짝을 맞출 ID 열 `pair` 지정 |
-| `anova` | 그룹 열 `group`, 측정값 열 `value`, 서로 독립인 세 그룹 이상의 이름 `groups`. 등분산을 가정한 일원 분산분석의 전체 검정에 사용 |
+| `anova` | 그룹 열 `group`, 측정값 열 `value`, 서로 독립인 세 그룹 이상의 이름 `groups`. 사후검정은 `post_hoc`으로 지정 |
 | `pearson`, `spearman` | 한 행에 대응하는 두 값이 있도록 `x`와 `y`를 지정 |
 
 t-검정과 상관분석은 기본적으로 양측 검정을 사용합니다. 방향성이 있는 검정은 `alternative`로 지정하세요. 결측값이 있는 관측치를 의도적으로 제외하려면 `missing:"omit"`을 사용합니다. 여러 계획 비교를 함께 보정하려면 같은 `family`를 지정하세요. 결과에는 원래 p값과 Holm 보정 p값을 모두 기록합니다. 관측값이 너무 적거나 상관분석의 열 값이 모두 같거나 통계량이 정의되지 않으면, 사유를 적고 검정 통계량과 p값 칸을 비워둡니다. Spearman은 관측값 쌍이 8개까지면 정확 순열 검정을, 9개부터 500개까지면 난수 시드를 고정한 9,999회 순열 검정을 사용합니다. 500쌍을 넘으면 점근 p값을 계산합니다.
@@ -105,6 +107,15 @@ t-검정과 상관분석은 기본적으로 양측 검정을 사용합니다. �
 ```
 
 검정이 포함된 경우 SVG와 함께 `figure.stats.xlsx`를 생성합니다. Excel 시트에는 요청한 검정과 표본 수, 그룹별 기술통계, 사용한 원자료 범위가 기록됩니다. 저장 위치는 `--stats-output`으로 지정할 수 있습니다. 논문에 결과를 보고하기 전에 표본 수와 검정 상태를 확인하세요.
+
+### 일원 ANOVA 사후검정 선택
+
+고전적 일원 ANOVA와 아래 사후검정은 관측값의 독립성, 그룹 내 정규성, 그룹 간 등분산을 가정합니다. 비교하려는 범위에 맞춰 ANOVA 항목에 `post_hoc`을 추가하세요. [SciPy 일원 ANOVA](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.f_oneway.html)
+
+- **모든 그룹 쌍을 비교**하려면 Tukey HSD를 선택합니다. 그룹별 표본 수가 다르면 Tukey–Kramer 방식이 적용됩니다. 설정은 `"post_hoc":{"method":"tukey_hsd"}`입니다. [SciPy Tukey 검정](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.tukey_hsd.html)
+- **대조군과 각 실험군을 비교**하려면 Dunnett 검정을 선택하고 대조군을 지정합니다. 설정은 `"post_hoc":{"method":"dunnett","control":"Control"}`입니다. `Control`을 `groups`에 적은 실제 대조군 이름으로 바꾸세요. [SciPy Dunnett 검정](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.dunnett.html)
+
+결과 Excel에는 전체 ANOVA와 사후검정 결과를 각각 기록합니다. 사후검정의 `comparison`은 비교한 그룹, `mean_difference`는 앞 그룹에서 뒤 그룹을 뺀 평균 차이, `p_adjusted`는 해당 방법으로 다중 비교를 보정한 p값입니다.
 
 ## 반복 사용할 스타일 저장과 선택
 

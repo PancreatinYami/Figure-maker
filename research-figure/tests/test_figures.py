@@ -232,6 +232,43 @@ class ResearchFigureTests(unittest.TestCase):
         replay = json.loads((self.path / "next.settings.json").read_text())
         self.assertEqual({source["file"] for source in replay["sources"].values()}, {"new.xlsx"})
 
+    def test_anova_exports_all_pairs_or_control_pairs(self):
+        recipe = generate(self.path)
+        spec = json.loads(recipe.read_text())
+        test = spec["analysis"][2]
+        spec["analysis"] = [
+            {**test, "name": "All pairs", "family": "planned tests",
+             "post_hoc": {"method": "tukey_hsd"}},
+            {**test, "name": "Control comparisons",
+             "post_hoc": {"method": "dunnett", "control": "Control"}},
+        ]
+        recipe.write_text(json.dumps(spec))
+        output = self.path / "post-hoc.svg"
+        with patch.object(sys, "argv", ["render_figure", "plot", str(recipe), "--output", str(output)]):
+            main()
+        results = load_workbook(output.with_suffix(".stats.xlsx"), read_only=True)
+        self.addCleanup(results.close)
+        rows = iter(results["Tests"].values)
+        fields = next(rows)
+        records = [dict(zip(fields, row)) for row in rows]
+        omnibus = [row for row in records if row["method"] == "anova"]
+        tukey = [row for row in records if row["method"] == "tukey_hsd"]
+        dunnett = [row for row in records if row["method"] == "dunnett"]
+        self.assertEqual(len(omnibus), 2)
+        self.assertTrue(all(row["p"] is not None for row in omnibus))
+        self.assertEqual([row["comparison"] for row in tukey],
+                         ["Control - Treatment A", "Control - Treatment B", "Treatment A - Treatment B"])
+        self.assertEqual([row["comparison"] for row in dunnett],
+                         ["Treatment A - Control", "Treatment B - Control"])
+        self.assertEqual([row["mean_difference"] for row in tukey], [-0.5, -1.0, -0.5])
+        self.assertEqual([row["mean_difference"] for row in dunnett], [0.5, 1.0])
+        for row in tukey + dunnett:
+            self.assertEqual(row["status"], "ok")
+            self.assertLessEqual(row["p_adjusted"], 1)
+            self.assertGreaterEqual(row["p_adjusted"], 0)
+            self.assertIsNone(row["p"])
+            self.assertIsNone(row["p_holm"])
+
     def test_paired_ids_and_singletons(self):
         test = {"method": "paired_t", "group": "Group", "groups": ["A", "B"],
                 "value": "Value", "pair": "ID"}
