@@ -27,6 +27,8 @@
 
 입력 데이터의 경로는 JSON 설정 파일이 있는 폴더를 기준으로 작성하세요. Excel의 R열처럼 열 위치를 직접 지정할 때는 `@R`을 사용합니다. 열 문자로 지정하면 해당 열의 머리글이 비어 있어도 됩니다.
 
+아래 명령은 스킬을 `.agents/skills/research-figure/`에 설치한 그래프 작업 상위 폴더에서 실행하는 예입니다.
+
 ```json
 {
   "sources": {
@@ -44,9 +46,9 @@
 ```
 
 ```sh
-python3 research-figure/scripts/render_figure.py plot input.json --output figure.svg
-python3 research-figure/scripts/render_figure.py plot figure.settings.json --data new.xlsx --output next.svg
-python3 research-figure/scripts/render_figure.py plot input.json --match-width previous.settings.json --output aligned.svg
+python3 .agents/skills/research-figure/scripts/render_figure.py plot input.json --output figure.svg
+python3 .agents/skills/research-figure/scripts/render_figure.py plot figure.settings.json --data new.xlsx --output next.svg
+python3 .agents/skills/research-figure/scripts/render_figure.py plot input.json --match-width previous.settings.json --output aligned.svg
 ```
 
 `--data new.xlsx`를 사용하면 기본 데이터 원본과 같은 Excel 파일을 참조하던 모든 범위에 새 파일을 적용합니다. 이름이 `raw`인 원본만 바꾸려면 `--data raw=other.xlsx`를 사용하세요.
@@ -106,12 +108,12 @@ t-검정과 상관분석은 기본적으로 양측 검정을 사용합니다. �
 
 ## 반복 사용할 스타일 저장과 선택
 
-스타일 라이브러리는 접근 가능한 위치에 자유롭게 둘 수 있습니다. 그 안에서 개인 스타일은 `<library>/personal/<name>.json`, 논문 스타일은 `<library>/paper/<name>.json`에 저장합니다. 기본 라이브러리는 스킬에 포함된 `styles/`입니다. 공용 또는 프로젝트별 라이브러리는 `style.library`로 지정하세요.
+스킬로 작업할 때는 그래프 작업의 상위 폴더에 있는 `figure-styles/`를 기본 라이브러리로 사용합니다. 그 안에서 개인 스타일은 `<library>/personal/<name>.json`, 논문 스타일은 `<library>/paper/<name>.json`에 저장합니다. 명령줄에서 라이브러리를 지정하지 않으면 스킬 폴더의 `styles/`를 사용합니다. 작업 폴더의 라이브러리나 외부 공용 라이브러리는 `style.library`로 지정하세요. 아래는 JSON 파일도 작업 상위 폴더에 있을 때의 예입니다.
 
 ```json
 {
   "style": {
-    "library": "../shared-figure-styles",
+    "library": "./figure-styles",
     "personal": "lab",
     "paper": "paper-2026"
   }
@@ -122,7 +124,7 @@ t-검정과 상관분석은 기본적으로 양측 검정을 사용합니다. �
 
 ## 참고 이미지에서 스타일 만들기
 
-참고 이미지 폴더의 위치와 이름은 자유롭게 정할 수 있습니다. 작업을 요청할 때 사용할 이미지 파일의 경로를 알려주거나 이미지를 첨부하세요. 프리셋 이름과 개인용인지 논문용인지도 지정하고, 원하는 라이브러리 위치가 있으면 함께 알려주세요. 예를 들어 “이 이미지 스타일을 논문용 `paper-2026`으로 만들어서 `~/Documents/figure-styles`에 저장해줘”라고 요청할 수 있습니다.
+그래프 작업 상위 폴더의 `figure-references/`에 예시 이미지나 SVG를 넣어두세요. 사용할 이미지의 파일 이름, 프리셋 이름, 개인용인지 논문용인지 지정합니다. 예를 들어 “`example.png`를 참고해서 논문 스타일 `paper-2026`으로 만들어줘”라고 요청하면 `figure-styles/paper/paper-2026.json`에 저장합니다. 다른 위치의 이미지는 파일 경로를 지정하거나 채팅에 첨부할 수 있습니다.
 
 스킬은 이미지에서 확인할 수 있는 색상, 축 테두리, 범례 위치, 격자 표시 여부 등을 저장합니다. 물리적 치수는 확인된 측정값이나 사용자가 지정한 값을 사용하고, 확인이 어려운 값에는 그림의 기본 설정을 적용합니다. 저장한 프리셋은 다른 데이터에도 적용할 수 있습니다. 어떤 데이터를 사용할지와 축 제목·단위 표기는 각 그림을 요청할 때 정합니다.
 
@@ -138,7 +140,7 @@ t-검정과 상관분석은 기본적으로 양측 검정을 사용합니다. �
 ```
 
 ```sh
-python3 research-figure/scripts/render_figure.py save-style overrides.json --scope paper --name paper-2026 --style-library ~/Documents/figure-styles
+python3 .agents/skills/research-figure/scripts/render_figure.py save-style overrides.json --scope paper --name paper-2026 --style-library ./figure-styles
 ```
 
 ## Illustrator 수정 사항을 스타일로 저장하기
@@ -146,8 +148,8 @@ python3 research-figure/scripts/render_figure.py save-style overrides.json --sco
 수정한 아트보드를 편집 가능한 텍스트가 포함된 SVG로 내보내세요. **객체 ID → 레이어 이름(Object IDs → Layer Names)**을 선택하고 원본 아트보드의 크기를 사용합니다. 원본과 수정본을 비교하면 재사용 가능한 스타일 변경을 확인할 수 있습니다.
 
 ```sh
-python3 research-figure/scripts/render_figure.py learn original.svg edited.svg
-python3 research-figure/scripts/render_figure.py learn original.svg edited.svg --apply --scope paper --name paper-2026 --style-library ~/Documents/figure-styles
+python3 .agents/skills/research-figure/scripts/render_figure.py learn original.svg edited.svg
+python3 .agents/skills/research-figure/scripts/render_figure.py learn original.svg edited.svg --apply --scope paper --name paper-2026 --style-library ./figure-styles
 ```
 
-저장한 논문 프리셋은 `"style":{"paper":"paper-2026"}`로 적용합니다. 개인용 프리셋은 `personal`로 지정하세요. 비교 과정에서는 일치하는 객체의 색상, 선 두께, 글꼴 설정 등을 읽습니다. 일부 객체만 바뀌었다면 적용 범위를 확인한 뒤 프리셋이나 해당 그림의 JSON 설정에 반영하세요. 점 모양, 범례 위치, 축 테두리 표시처럼 참고 이미지에서 직접 지정해야 하는 항목도 같은 스타일 파일에 담을 수 있습니다.
+작업 상위 폴더에 있는 JSON 파일에서는 `"style":{"library":"./figure-styles","paper":"paper-2026"}`로 저장한 논문 프리셋을 적용합니다. 개인용 프리셋은 `personal`로 지정하세요. 비교 과정에서는 일치하는 객체의 색상, 선 두께, 글꼴 설정 등을 읽습니다. 일부 객체만 바뀌었다면 적용 범위를 확인한 뒤 프리셋이나 해당 그림의 JSON 설정에 반영하세요. 점 모양, 범례 위치, 축 테두리 표시처럼 참고 이미지에서 직접 지정해야 하는 항목도 같은 스타일 파일에 담을 수 있습니다.

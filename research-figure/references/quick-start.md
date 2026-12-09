@@ -2,7 +2,7 @@
 
 ## 1. 그래프 요청하기
 
-이 프로젝트에서 `$research-figure`를 입력하세요. CSV나 Excel 파일, 그래프 종류, X와 Y에 쓸 열을 알려주세요. Excel은 시트와 셀 범위도 지정할 수 있습니다. 축 제목, 단위, 범례 열을 함께 주면 요청한 표기로 그립니다.
+그래프 작업 폴더를 Codex에서 열고 `$research-figure`를 입력하세요. CSV나 Excel 파일, 그래프 종류, X와 Y에 쓸 열을 알려주세요. Excel은 시트와 셀 범위도 지정할 수 있습니다. 축 제목, 단위, 범례 열을 함께 주면 요청한 표기로 그립니다.
 
 > `$research-figure` `data.xlsx`의 `Summary!A1:G7`로 막대+점을 그려줘. X는 `Dose`, 범례는 `Treatment`, 막대와 오차는 `Average ± SD`, 점은 `Rep1`–`Rep3`야. 축 제목은 `Dose (µM)`와 `Response (a.u.)`, 그림 크기는 120×80 mm로 해줘.
 
@@ -23,14 +23,29 @@
 
 ## 3. 내 스타일 참고시키기
 
-이미지를 채팅에 첨부하거나 접근 가능한 파일 경로를 지정하세요. 이 저장소는 예시 이미지를 `figure-references/`에 모아두고, 사용 안내는 `research-figure/references/`에 둡니다.
+그래프 작업의 **상위 폴더**에 아래 두 폴더를 나란히 만드세요.
 
-> “`./figure-references/example.png`를 보고 논문 스타일 `paper-a`를 만들어 `./figure-styles`에 저장해줘.”
+- **`figure-references/`**에는 따라 하고 싶은 예시 이미지나 SVG를 넣으세요.
+- **`figure-styles/`**에는 스킬이 만든 스타일 JSON이 저장됩니다. 개인용은 `personal/`, 논문용은 `paper/`에 들어갑니다.
 
-스킬은 이미지에서 읽은 색상·테두리·범례 위치 등을 `figure-styles/paper/paper-a.json`에 저장합니다. 개인 스타일은 같은 라이브러리의 `personal/`에 저장합니다. 다음에 “`./figure-styles`의 논문 스타일 `paper-a`로 그려줘”라고 지정하면 됩니다.
+```text
+내-그래프-작업/
+├── data.xlsx
+├── figure-references/
+│   └── example.png
+├── figure-styles/
+│   ├── personal/
+│   └── paper/
+│       └── paper-a.json
+└── figures/
+```
+
+> “`example.png`를 참고해서 논문 스타일 `paper-a`를 만들어줘.”
+
+스킬은 `figure-references/example.png`에서 색상·테두리·범례 위치를 읽고, `figure-styles/paper/paper-a.json`에 저장합니다. 다음 그림부터는 “논문 스타일 `paper-a`로 그려줘”라고 요청하면 됩니다.
 
 ## 4. 다른 사람에게 공유하기
 
-GitHub 저장소를 받거나 **`research-figure/` 폴더 전체**를 전달하세요. 폴더로 받은 사람은 자기 프로젝트의 `.agents/skills/research-figure/`에 두고, 해당 Python 환경에서 `requirements.txt`의 패키지를 설치하면 됩니다. 같은 개인·논문 스타일을 쓰려면 해당 스타일 JSON이나 외부 라이브러리도 함께 전달하세요.
+GitHub 저장소를 받거나 **`research-figure/` 폴더 전체**를 전달하세요. 폴더로 받은 사람은 자기 프로젝트의 `.agents/skills/research-figure/`에 두고, 해당 Python 환경에서 `requirements.txt`의 패키지를 설치하면 됩니다. 같은 개인·논문 스타일을 쓰려면 `figure-styles/`도 전달해 받는 사람의 그래프 작업 상위 폴더에 두세요.
 
 Excel 형식별 입력, 통계, 스타일 설정의 세부 옵션은 [명령 가이드](commands.md)에 있습니다.
