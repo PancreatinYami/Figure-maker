@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from zipfile import ZipFile
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -20,7 +21,8 @@ from figure_style import BASE
 from figure_svg import SVG, learn_overrides, tag
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.chart import BarChart, Reference
 from synthetic_example import generate
 from unittest.mock import patch
 
@@ -263,13 +265,15 @@ class ResearchFigureTests(unittest.TestCase):
             main()
         results = load_workbook(figures / "figure.stats.xlsx", read_only=True)
         self.addCleanup(results.close)
-        rows = list(results["Tests"].values)
+        self.assertEqual(results.sheetnames, ["Measurements", "Statistics"])
+        rows = list(results["Statistics"].values)
         self.assertAlmostEqual(rows[1][5], -math.sqrt(75))
         self.assertAlmostEqual(rows[3][5], 75)
         self.assertAlmostEqual(rows[4][5], .9872875170907954)
         self.assertAlmostEqual(rows[5][6], 16 / 40320)
         self.assertEqual(rows[1][8], rows[2][8])
-        self.assertTrue(all(row[9] == "ok" for row in rows[1:]))
+        self.assertTrue(all(row[9] == "ok" for row in rows[1:6]))
+        self.assertIn(("test", "group", "n", "mean", "sample SD"), [row[:5] for row in rows])
         tree = ET.parse(svg)
         first_bar = next(node for node in tree.iter() if node.get("id", "").startswith("rf-bar-"))
         left_edge, right_edge = bar_edges(first_bar)
@@ -329,9 +333,13 @@ class ResearchFigureTests(unittest.TestCase):
             main()
         results = load_workbook(output.with_suffix(".stats.xlsx"), read_only=True)
         self.addCleanup(results.close)
-        rows = iter(results["Tests"].values)
+        rows = iter(results["Statistics"].values)
         fields = next(rows)
-        records = [dict(zip(fields, row)) for row in rows]
+        records = []
+        for row in rows:
+            if row[0] is None:
+                break
+            records.append(dict(zip(fields, row)))
         omnibus = [row for row in records if row["method"] == "anova"]
         tukey = [row for row in records if row["method"] == "tukey_hsd"]
         dunnett = [row for row in records if row["method"] == "dunnett"]
@@ -349,6 +357,68 @@ class ResearchFigureTests(unittest.TestCase):
             self.assertGreaterEqual(row["p_adjusted"], 0)
             self.assertIsNone(row["p"])
             self.assertIsNone(row["p_holm"])
+
+    def test_statistics_copy_preserves_existing_sheets_and_embedded_parts(self):
+        recipe = generate(self.path)
+        spec = json.loads(recipe.read_text())
+        target = self.path / "user-workbook.xlsx"
+        book = Workbook()
+        sheet = book.active
+        sheet.title = "statistics"
+        sheet.append(["Group", "Value"])
+        sheet.append(["A", 1.5])
+        sheet.append(["B", 2.5])
+        sheet["D2"] = "=SUM(B2:B3)"
+        sheet["D2"].number_format = "0.00"
+        chart = BarChart()
+        chart.add_data(Reference(sheet, min_col=2, min_row=1, max_row=3), titles_from_data=True)
+        sheet.add_chart(chart, "F2")
+        book.create_sheet("Notes")["A1"] = "Keep this sheet"
+        book.save(target)
+        original = target.read_bytes()
+
+        spec["sources"]["user-book"] = {"file": target.name, "sheet": sheet.title, "range": "A1:B3"}
+        recipe.write_text(json.dumps(spec))
+        output = self.path / "compare.svg"
+        argv = ["render_figure", "plot", str(recipe), "--output", str(output)]
+        with patch.object(sys, "argv", argv), patch("sys.stderr"), self.assertRaises(SystemExit):
+            main()
+        self.assertFalse(output.exists())
+        with patch.object(sys, "argv", [*argv, "--stats-workbook", "user-book"]):
+            main()
+        self.assertEqual(original, target.read_bytes())
+
+        results = output.with_suffix(".stats.xlsx")
+        with ZipFile(target) as source, ZipFile(results) as copy:
+            changed = {part for part in source.namelist() if source.read(part) != copy.read(part)}
+            self.assertEqual(changed, {"xl/workbook.xml", "xl/_rels/workbook.xml.rels", "[Content_Types].xml"})
+        updated = load_workbook(results)
+        self.addCleanup(updated.close)
+        self.assertEqual(updated.sheetnames, ["statistics", "Notes", "Statistics (2)"])
+        self.assertEqual(updated["statistics"]["D2"].value, "=SUM(B2:B3)")
+        self.assertEqual(updated["statistics"]["D2"].number_format, "0.00")
+        self.assertEqual(updated["Notes"]["A1"].value, "Keep this sheet")
+        self.assertEqual(updated["Statistics (2)"]["A2"].value, "Control vs A")
+        saved = json.loads(output.with_suffix(".settings.json").read_text())
+        self.assertEqual(saved["stats_workbook"], "user-book")
+
+    def test_csv_statistics_uses_standalone_workbook(self):
+        source = self.path / "measurements.csv"
+        source.write_text("Group,Value\nA,1\nA,2\nA,3\nB,2\nB,4\nB,5\n")
+        recipe = self.path / "csv-plot.json"
+        recipe.write_text(json.dumps({
+            "sources": {"raw": {"file": source.name}},
+            "figure": {"x": {"column": "Group", "scale": "category"},
+                       "layers": [{"kind": "box", "y": "Value"}]},
+            "analysis": [{"method": "welch_t", "group": "Group", "value": "Value", "groups": ["A", "B"]}],
+        }))
+        output = self.path / "csv-plot.svg"
+        with patch.object(sys, "argv", ["render_figure", "plot", str(recipe), "--output", str(output)]):
+            main()
+        results = load_workbook(output.with_suffix(".stats.xlsx"), read_only=True)
+        self.addCleanup(results.close)
+        self.assertEqual(results.sheetnames, ["Tests", "Descriptives", "Sources"])
+        self.assertEqual(results["Tests"]["J2"].value, "ok")
 
     def test_paired_ids_and_singletons(self):
         test = {"method": "paired_t", "group": "Group", "groups": ["A", "B"],

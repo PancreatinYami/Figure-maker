@@ -6,6 +6,7 @@
 
 > `$research-figure` `data.xlsx`의 `Summary!A1:G7`로 막대+점을 그려줘. X는 `Dose`, 범례는 `Treatment`, 막대와 오차는 `Average ± SD`, 점은 `Rep1`–`Rep3`야. 축 제목은 `Dose (µM)`와 `Response (a.u.)`, 그림 크기는 120×80 mm로 해줘.
 
+- **통계(선택)** 막대의 평균·표본 SD, Student·Welch·대응 t-검정, 일원 ANOVA와 Tukey HSD·Dunnett, Pearson·Spearman을 요청할 수 있습니다. 검정을 원하면 원자료 범위와 비교 대상을 함께 알려주세요. 결과는 제공한 Excel의 사본에 `Statistics` 시트로 추가합니다.
 - **그래프 종류** 산점도, 선, 막대, 박스, 바이올린, 히트맵, 막대+점, 선+막대
 - **크기** 85×65, 120×80, 180×100 mm 또는 가로·세로 직접 지정. 기본은 120×80 mm
 - **글자** 기본 Arial Regular. 축과 색상 막대 제목은 10 pt, 눈금·범례·히트맵 숫자는 9 pt

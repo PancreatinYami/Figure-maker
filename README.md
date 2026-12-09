@@ -26,6 +26,8 @@ Codex에서 작업 폴더를 열고 `$research-figure`를 입력하세요. 스�
 
 완성 SVG는 `figures/`에, 그림별 재생성 설정은 `figure-settings/`에 저장됩니다. 같은 프로젝트에서 추가로 그리면 두 폴더를 계속 사용합니다.
 
+통계 검정을 요청하면 제공한 Excel의 사본에 `Statistics` 시트를 추가해 함께 제공합니다. 첫 사용 안내에서 지원 검정과 필요한 정보를 확인할 수 있습니다.
+
 ## 참고 이미지와 내 스타일 두기
 
 그래프 작업 상위 폴더에 `figure-references/`와 `figure-styles/`를 나란히 만드세요.

@@ -4,13 +4,17 @@ import math
 import warnings
 from collections import defaultdict
 from inspect import signature
+from io import BytesIO
 from itertools import combinations
+from zipfile import ZipFile
 
 import numpy as np
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 from scipy import stats
+
+from figure_workbook import append_worksheet
 
 
 GROUP_TESTS = {"welch_t", "student_t", "paired_t", "anova"}
@@ -202,28 +206,36 @@ def run_tests(tables, tests, default_source):
     return results, descriptives
 
 
-def add_table(sheet, headers, rows):
-    for values in (headers, *rows):
+def append_rows(sheet, rows):
+    for values in rows:
         sheet.append(values)
         for cell in sheet[sheet.max_row]:
             if isinstance(cell.value, str):
                 cell.data_type = "s"
-    for cell in sheet[1]:
-        cell.font = Font(bold=True, color="FFFFFF")
-        cell.fill = PatternFill("solid", fgColor="264653")
+
+
+def fit_columns(sheet):
     for column in sheet.columns:
         width = max(len(str(cell.value or "")) for cell in column)
         sheet.column_dimensions[get_column_letter(column[0].column)].width = max(12, min(100, width + 3))
+
+
+def add_table(sheet, headers, rows):
+    append_rows(sheet, (headers, *rows))
+    for cell in sheet[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="264653")
+    fit_columns(sheet)
     sheet.freeze_panes = "A2"
     sheet.auto_filter.ref = sheet.dimensions
 
 
-def write_results(path, sources, tests, results, descriptives):
+def write_results(path, sources, tests, results, descriptives, *, source_workbook=None):
     book = Workbook()
     sheet = book.active
-    sheet.title = "Tests"
-    add_table(sheet, RESULT_FIELDS, [tuple(row.get(key) for key in RESULT_FIELDS) for row in results])
-    add_table(book.create_sheet("Descriptives"), ("test", "group", "n", "mean", "sample SD"), descriptives)
+    test_rows = [tuple(row.get(key) for key in RESULT_FIELDS) for row in results]
+    descriptive_headers = ("test", "group", "n", "mean", "sample SD")
+    source_headers = ("field", "value")
     notes = [
         ("status", "Results recorded per requested test" if tests else "No statistical test requested"),
         ("p_holm", "Holm adjustment within each named family; blank if no family was supplied"),
@@ -232,5 +244,25 @@ def write_results(path, sources, tests, results, descriptives):
         ("missing", "Tests omit missing observations only with an explicit missing=omit"),
     ]
     notes.extend((name, table.source) for name, table in sources.items())
-    add_table(book.create_sheet("Sources"), ("field", "value"), notes)
-    book.save(path)
+    if source_workbook is None:
+        sheet.title = "Tests"
+        add_table(sheet, RESULT_FIELDS, test_rows)
+        add_table(book.create_sheet("Descriptives"), descriptive_headers, descriptives)
+        add_table(book.create_sheet("Sources"), source_headers, notes)
+        book.save(path)
+        return
+
+    append_rows(sheet, (RESULT_FIELDS, *test_rows))
+    fit_columns(sheet)
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = sheet.dimensions
+    sheet.append([])
+    append_rows(sheet, (("Group descriptives",), descriptive_headers, *descriptives))
+    sheet.append([])
+    append_rows(sheet, (("Sources and notes",), source_headers, *notes))
+
+    # The worksheet uses inline strings and default cell styles so it can use the original workbook's resources.
+    with BytesIO() as buffer:
+        book.save(buffer)
+        with ZipFile(buffer) as generated:
+            append_worksheet(source_workbook, path, "Statistics", generated.read("xl/worksheets/sheet1.xml"))

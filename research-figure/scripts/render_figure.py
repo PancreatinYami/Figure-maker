@@ -55,6 +55,19 @@ def chart_kind(layers):
     return layers[0]["kind"] if layers else "bar"
 
 
+def select_stats_workbook(input_paths, source):
+    excel_sources = {name: path for name, path in input_paths.items() if path.suffix.lower() in {".xlsx", ".xlsm"}}
+    if source is not None:
+        if source not in excel_sources:
+            raise ValueError("--stats-workbook must name an Excel source in the recipe")
+        return excel_sources[source]
+    workbooks = set(excel_sources.values())
+    if len(workbooks) > 1:
+        raise ValueError("Several Excel files are in use. Select the results workbook with --stats-workbook SOURCE "
+                         f"({', '.join(excel_sources)})")
+    return next(iter(workbooks), None)
+
+
 def run_plot(args):
     recipe = json.loads(read_json(args.recipe))
     base = Path(args.recipe).resolve().parent
@@ -91,21 +104,26 @@ def run_plot(args):
     if figures_dir is not None:
         settings = (figures_dir.with_name("figure-settings") / settings.relative_to(figures_dir)).resolve()
     analysis = recipe.get("analysis", [])
+    input_paths = {name: (base / source["file"]).resolve() for name, source in sources.items()}
+    source_name = args.stats_workbook if args.stats_workbook is not None else recipe.get("stats_workbook")
+    stats_workbook = select_stats_workbook(input_paths, source_name) if analysis or args.stats_output else None
+    stats_suffix = stats_workbook.suffix.lower() if stats_workbook is not None else ".xlsx"
     stats_output = Path(args.stats_output).resolve() if args.stats_output else (
-        output.with_suffix(".stats.xlsx") if analysis else None)
-    if stats_output and stats_output.suffix.lower() != ".xlsx":
-        raise ValueError("--stats-output must be an .xlsx file")
-    input_files = {(base / source["file"]).resolve() for source in sources.values()}
+        output.with_suffix(f".stats{stats_suffix}") if analysis else None)
+    if stats_output and stats_output.suffix.lower() != stats_suffix:
+        raise ValueError(f"--stats-output must use {stats_suffix} for the selected data source")
     destinations = [output, settings, *([stats_output] if stats_output else [])]
-    if input_files.intersection(destinations) or Path(args.recipe).resolve() in (output, stats_output):
+    if set(input_paths.values()).intersection(destinations) or Path(args.recipe).resolve() in (output, stats_output):
         raise ValueError("Choose output files apart from the source data and recipe")
     results, descriptives = run_tests(tables, analysis, default_source)
     recipe["resolved_style"] = style
     figure["size"] = size
-    for source in sources.values():
-        source["file"] = os.path.relpath((base / source["file"]).resolve(), settings.parent)
+    for name, source in sources.items():
+        source["file"] = os.path.relpath(input_paths[name], settings.parent)
     if library is not None:
         recipe.setdefault("style", {})["library"] = os.path.relpath(library, settings.parent)
+    if args.stats_workbook is not None:
+        recipe["stats_workbook"] = args.stats_workbook
     for destination in destinations:
         destination.parent.mkdir(parents=True, exist_ok=True)
     # Prepare every result before replacing any existing output.
@@ -118,7 +136,7 @@ def run_plot(args):
         render_figure(figure, tables, default_source, style, size, staged[0])
         dump_json(staged[1], recipe)
         if stats_output:
-            write_results(staged[2], tables, analysis, results, descriptives)
+            write_results(staged[2], tables, analysis, results, descriptives, source_workbook=stats_workbook)
         for temporary, destination in zip(staged, destinations):
             temporary.replace(destination)
             print(destination)
@@ -160,6 +178,7 @@ def main():
     plot.add_argument("recipe")
     plot.add_argument("--output", required=True, help="Editable SVG output path")
     plot.add_argument("--stats-output", help="Optional path for an Excel results workbook")
+    plot.add_argument("--stats-workbook", metavar="SOURCE", help="Excel recipe source to copy when adding results")
     plot.add_argument("--data", action="append", default=[], metavar="[SOURCE=]FILE")
     plot.add_argument("--match-width", metavar="SETTINGS")
     plot.add_argument("--match-height", metavar="SETTINGS")
