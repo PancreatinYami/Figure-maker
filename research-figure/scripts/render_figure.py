@@ -16,7 +16,7 @@ if not os.environ.get("MPLCONFIGDIR"):
     os.environ["MPLCONFIGDIR"] = str(cache_dir)
 
 from figure_data import read_table
-from figure_plot import render_figure
+from figure_plot import bar_has_points, render_figure
 from figure_stats import run_tests, write_results
 from figure_style import merge_style, read_style, resolve_style, size_mm, style_path
 from figure_svg import learn_overrides
@@ -50,7 +50,7 @@ def chart_kind(layers):
     kinds = {layer["kind"] for layer in layers}
     if kinds == {"bar", "line"}:
         return "line-bar"
-    if kinds == {"bar"} and any(layer.get("replicates") or layer.get("replicate_data") for layer in layers):
+    if kinds == {"bar"} and any(bar_has_points(layer) for layer in layers):
         return "bar-scatter"
     return layers[0]["kind"] if layers else "bar"
 

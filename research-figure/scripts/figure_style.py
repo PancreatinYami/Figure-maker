@@ -7,6 +7,9 @@ from pathlib import Path
 
 STYLE_DIR = Path(__file__).resolve().parent.parent / "styles"
 SIZES = {"compact": [85, 65], "standard": [120, 80], "wide": [180, 100]}
+# ggsci pal_npg("nrc") in palette order, with full opacity.
+NPG_COLORS = ["#e64b35", "#4dbbd5", "#00a087", "#3c5488", "#f39b7f",
+              "#8491b4", "#91d1c2", "#dc0000", "#7e6148", "#b09c85"]
 BASE = {
     "font": "Arial", "font_weight": "normal", "axis_font_pt": 9, "tick_font_pt": 8,
     "legend_font_pt": 8, "frame": "closed", "axis_color": "#000000", "frame_pt": 1.25,
@@ -14,12 +17,11 @@ BASE = {
     "grid": False, "line_pt": 1.25, "point_diameter_pt": 3.5, "replicate_diameter_pt": 2.5,
     "point_edge_pt": 0.5, "point_edge_color": "#000000", "replicate_fill": "#ffffff",
     "bar_edge_pt": 1.25, "box_edge_pt": 1.25, "bar_edge_color": "#000000",
-    "bar_group_width": 0.72, "bar_slot_gap": 0.15, "bar_replicate_slot": 0.27,
+    "bar_group_width": 0.82, "bar_slot_gap": 0.06, "bar_replicate_slot": 0.27,
     "bar_replicate_diameter_pt": 4, "bar_replicate_gap_pt": 1,
     "error_pt": 1, "error_cap_pt": 4, "axis_padding": 0.05, "axis_gap_pt": 9,
     "canvas_pad_pt": 3, "label_pad_pt": 4, "legend": "auto", "legend_location": "best",
-    "background": "none", "palette": ["#1b5687", "#dd8728", "#26947a", "#a45069",
-                                      "#7664a1", "#556d2e", "#af5337", "#787878"],
+    "background": "none", "palette": NPG_COLORS,
     "series_colors": {}, "series_markers": {}, "series_linestyles": {},
     "violin_bandwidth": "scott", "whisker_iqr": 1.5, "outlier_marker": "D",
     "missing_cell_color": "#ededed", "sequential_cmap": "viridis", "diverging_cmap": "RdBu_r",

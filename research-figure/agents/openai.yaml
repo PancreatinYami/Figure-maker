@@ -1,0 +1,4 @@
+interface:
+  display_name: "Research Figure"
+  short_description: "논문용 그래프, 편집 가능한 SVG, 통계 Excel 생성"
+  default_prompt: "$research-figure 시작 안내를 보여줘. 데이터 범위, 그래프 종류, 글꼴과 굵기, 그림 크기를 지정하는 예시를 알려줘."

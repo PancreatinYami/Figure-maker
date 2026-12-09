@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from render_figure import main
 
 from figure_data import Table
+from excel_layouts import generate_layouts, measurements
 from figure_plot import render_figure
 from figure_stats import run_tests
 from figure_style import BASE
@@ -100,6 +101,25 @@ class ResearchFigureTests(unittest.TestCase):
                    if node.get("id", "").startswith("rf-bar-")]
         self.assertEqual(len(centers), 2)
         self.assertAlmostEqual(sum(centers) / 2, float(tick.get("x")), places=5)
+
+    def test_five_excel_layouts_produce_identical_bar_figures(self):
+        layouts = generate_layouts(self.path)
+        self.assertEqual(len(layouts), 5)
+        expected = None
+        for name, recipe in layouts.items():
+            with self.subTest(layout=name):
+                svg = self.path / f"{name}.svg"
+                with patch.object(sys, "argv", ["render_figure", "plot", str(recipe), "--output", str(svg)]):
+                    main()
+                contents = svg.read_bytes()
+                if expected is None:
+                    expected = contents
+                    root = ET.parse(svg).getroot()
+                    names = [node.get("id", "") for node in root.iter()]
+                    self.assertEqual(sum(name.startswith("rf-bar-") for name in names), 15)
+                    self.assertEqual(sum(name.startswith("rf-replicate-") and "-object-" in name
+                                         for name in names), sum(map(len, measurements().values())))
+                self.assertEqual(contents, expected)
 
     def test_bar_geometry_respects_axis_limits_without_masks(self):
         table = Table(("X", "Y"), [(0, 3), (1, -2), (3, 4)], 2, 1, "synthetic")
@@ -190,7 +210,7 @@ class ResearchFigureTests(unittest.TestCase):
                 node.set("font-family", "ArialMT")
             if node.get("id", "").startswith("rf-bar-"):
                 for path in node.iter(tag("path")):
-                    path.set("style", path.get("style", "").replace("#1b5687", "#147261"))
+                    path.set("style", path.get("style", "").replace(BASE["palette"][0], "#147261"))
                     changes_made += 1
         self.assertEqual(changes_made, 3)
         edit = self.path / "edit.svg"

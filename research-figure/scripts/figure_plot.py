@@ -1,6 +1,7 @@
 """Publication figure composition with point-based styling and vector export."""
 
 import math
+from statistics import mean, stdev
 from dataclasses import dataclass
 from itertools import cycle
 from typing import Optional
@@ -199,38 +200,71 @@ def style_for_layers(layers, style):
     return result
 
 
-def plot_bar(ax, layer, table, x, style, color, marker, gid, slot, swarms):
-    y = table.numbers(layer["y"])
+def bar_has_points(layer):
+    return bool(layer.get("replicates") or layer.get("replicate_data")
+                or layer.get("aggregation") == "mean_sd" and layer.get("show_points", True))
+
+
+def samples_by_x(x, values):
+    groups = {}
+    for position, value in zip(x, values):
+        bucket = groups.setdefault(position, [])
+        if value is not None:
+            bucket.append(value)
+    return groups
+
+
+def bar_measurements(layer, table, x, separate_points):
+    if "aggregation" in layer:
+        if layer["aggregation"] != "mean_sd" or any(key in layer for key in
+                ("error", "single_observation", "replicates", "replicate_data")):
+            raise ValueError("mean_sd aggregation expects only one raw Y column and no summary or replicate columns")
+        groups = samples_by_x(x, table.numbers(layer["y"], allow_missing=layer.get("missing") == "omit"))
+        if any(len(values) < 2 for values in groups.values()):
+            raise ValueError("Mean and sample SD require at least two measurements for every bar")
+        samples = list(groups.values())
+        points = samples if layer.get("show_points", True) else None
+        return list(groups), [mean(v) for v in samples], [stdev(v) for v in samples], points
+
     if len(x) != len(set(x)):
         raise ValueError("Each bar series needs one summary row per X value")
     if "error" not in layer and not layer.get("single_observation"):
-        raise ValueError("Specify the SD column or explicitly set single_observation for a singlicate")
+        raise ValueError("Specify the SD column, request mean_sd aggregation, or confirm a singlicate")
+    if separate_points is not None:
+        if "replicates" in layer or set(separate_points) != set(x):
+            raise ValueError("Use a single replicate source with the same X groups as the bar summary")
+        points = [separate_points[position] for position in x]
+    elif layer.get("replicates"):
+        columns = [table.numbers(column, allow_missing=True) for column in layer["replicates"]]
+        points = [[value for value in row if value is not None] for row in zip(*columns)]
+    else:
+        points = None
+    errors = table.numbers(layer["error"]) if "error" in layer else None
+    return x, table.numbers(layer["y"]), errors, points
+
+
+def plot_bar(ax, layer, table, x, style, color, marker, gid, slot, swarms, separate_points=None):
+    x, y, errors, points = bar_measurements(layer, table, x, separate_points)
     if ax.get_yscale() != "linear":
         raise ValueError("Bars use a linear Y axis with a zero baseline")
-    slot_width, offset = slot
-    usable = slot_width * (1 - style["bar_slot_gap"])
-    dot_slot = usable * style["bar_replicate_slot"] if layer.get("replicates") else 0
-    bar_width = usable - dot_slot
+    offset, bar_width, lane_end = slot
     direction = -1 if ax.xaxis_inverted() else 1
     bar_x = np.asarray(x) + offset
     bars = ax.bar(bar_x, y, width=bar_width, color=color, edgecolor=style["bar_edge_color"],
                   linewidth=style["bar_edge_pt"], zorder=2)
     set_gid(bars, f"rf-bar-{gid}")
-    if "error" in layer:
-        errors = table.numbers(layer["error"])
+    if errors is not None:
         if any(value < 0 for value in errors):
             raise ValueError("SD cannot be negative")
         _, caps, lines = ax.errorbar(bar_x, y, yerr=errors, fmt="none", ecolor=style["axis_color"],
                                      elinewidth=style["error_pt"], capsize=style["error_cap_pt"] / 2,
                                      capthick=style["error_pt"], zorder=4)
         set_gid([*caps, *lines], f"rf-error-{gid}")
-    if dot_slot:
-        replicates = [table.numbers(column, allow_missing=True) for column in layer["replicates"]]
-        for position, row in zip(bar_x, zip(*replicates)):
-            values = [value for value in row if value is not None]
+    if points is not None:
+        for position, values in zip(bar_x, points):
             if values:
                 start = position + direction * bar_width / 2
-                end = position + direction * slot_width / 2
+                end = position + direction * lane_end
                 clearance = style["bar_edge_pt"] / 2 + style["bar_replicate_gap_pt"]
                 swarms.append(Swarm(ax, start, start, end, values, marker,
                                     f"rf-replicate-{gid}-{len(swarms)}", clearance))
@@ -360,8 +394,12 @@ def render_cartesian(fig, figure, tables, default_source, style):
     if numeric_bars and xscale == "log":
         raise ValueError("Bars require a linear, date, or categorical X axis")
     spacing = min(np.diff(numeric_bars), default=1)
-    count = sum(layer["kind"] == "bar" for layer in layers)
+    bar_layers = [layer for layer in layers if layer["kind"] == "bar"]
+    count = len(bar_layers)
     bar_slot = spacing * style["bar_group_width"] / max(1, count)
+    usable_width = bar_slot * (1 - style["bar_slot_gap"])
+    bar_widths = [usable_width * (1 - style["bar_replicate_slot"]) if bar_has_points(layer)
+                  else usable_width for layer in bar_layers]
     bar_index = 0
     swarms, handles, labels, overlay_lines = [], [], [], []
     for layer, table, x, appearance in zip(layers, tables_for_layers, raw_x, style_for_layers(layers, style)):
@@ -370,7 +408,22 @@ def render_cartesian(fig, figure, tables, default_source, style):
         label, color, marker, line, gid = appearance
         if kind == "bar":
             offset = (bar_index - (count - 1) / 2) * bar_slot
-            handle = plot_bar(ax, layer, table, x, style, color, marker, gid, (bar_slot, offset), swarms)
+            next_index = bar_index + (-1 if ax.xaxis_inverted() else 1)
+            lane_end = (bar_slot - bar_widths[next_index] / 2 if 0 <= next_index < count
+                        else (bar_slot + spacing - bar_slot * count) / 2)
+            separate_points = None
+            if "replicate_data" in layer:
+                config = layer["replicate_data"]
+                raw = tables[config["source"]]
+                point_x = axis_values(raw, config["x"], xscale)
+                if xscale == "category":
+                    if set(point_x) - positions.keys():
+                        raise ValueError("Replicate data contain an X group missing from the figure")
+                    point_x = [positions[value] for value in point_x]
+                separate_points = samples_by_x(point_x, raw.numbers(
+                    config["y"], allow_missing=config.get("missing") == "omit"))
+            slot = (offset, bar_widths[bar_index], lane_end)
+            handle = plot_bar(ax, layer, table, x, style, color, marker, gid, slot, swarms, separate_points)
             bar_index += 1
         elif kind in {"box", "violin"}:
             handle = plot_distribution(ax, layer, table, x, style, color, marker, gid, swarms)

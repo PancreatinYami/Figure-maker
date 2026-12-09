@@ -2,7 +2,7 @@
 
 import csv
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from openpyxl import load_workbook
@@ -17,6 +17,7 @@ class Table:
     first_column: int
     source: str
     excel: bool = False
+    row_numbers: tuple = ()
 
     def column_index(self, name):
         if not isinstance(name, str) or not name.strip():
@@ -38,8 +39,9 @@ class Table:
 
     def numbers(self, name, allow_missing=False):
         values = []
-        for offset, value in enumerate(self.column(name)):
-            location = f"{self.source}, row {self.first_row + offset}, column {name}"
+        rows = self.row_numbers or range(self.first_row, self.first_row + len(self.rows))
+        for row, value in zip(rows, self.column(name)):
+            location = f"{self.source}, row {row}, column {name}"
             if blank(value) and allow_missing:
                 values.append(None)
                 continue
@@ -57,6 +59,19 @@ class Table:
         if not allow_missing and any(blank(value) for value in values):
             raise ValueError(f"{self.source}: blank label in {name!r}")
         return [None if blank(value) else str(value).strip() for value in values]
+
+    def select(self, where):
+        columns = [(self.column_index(name), str(value).strip()) for name, value in where.items()]
+        rows = self.row_numbers or range(self.first_row, self.first_row + len(self.rows))
+        selected = [(row, values) for row, values in zip(rows, self.rows)
+                    if all(not blank(values[index]) and str(values[index]).strip() == match
+                           for index, match in columns)]
+        if not selected:
+            raise ValueError(f"{self.source}: no rows match {where}")
+        row_numbers, values = zip(*selected)
+        description = ", ".join(f"{name}={value!r}" for name, value in where.items())
+        return replace(self, rows=list(values), row_numbers=row_numbers,
+                       source=f"{self.source} where {description}")
 
 
 def blank(value):
@@ -87,11 +102,19 @@ def read_table(source, base):
         label = path.name
     else:
         raise ValueError(f"{path.name}: expected CSV or Excel (.xlsx or .xlsm)")
-    if not rows or header and len(rows) < 2:
+    if not rows:
         raise ValueError(f"{label}: expected data rows")
     width = len(rows[0])
     if any(len(row) != width for row in rows):
         raise ValueError(f"{label}: inconsistent row lengths in the selected table")
+    if source.get("transpose"):
+        rows = list(zip(*rows))
+        first_row, first_column, excel = 1, 1, False
+        label += " (transposed)"
+    if not rows or header and len(rows) < 2:
+        raise ValueError(f"{label}: expected data rows")
+    width = len(rows[0])
     headers = (tuple(None if blank(value) else str(value).strip() for value in rows[0])
                if header else tuple(str(i) for i in range(1, width + 1)))
-    return Table(headers, rows[int(header):], first_row + int(header), first_column, label, excel)
+    table = Table(headers, rows[int(header):], first_row + int(header), first_column, label, excel)
+    return table.select(source["where"]) if source.get("where") else table

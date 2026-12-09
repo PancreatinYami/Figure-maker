@@ -1,6 +1,15 @@
 # Research figure command guide
 
-In this project, invoke the Codex skill with `$research-figure` followed by your plotting request.
+## Quick start
+
+Type `$research-figure` in this project. Give the file, Excel sheet and range, plot type, and the columns for X, Y, and legend groups.
+
+> `$research-figure` `data.xlsx`의 `Summary!A1:G7`로 막대+점을 그려줘. X는 `Dose` 열, 범례는 `Treatment` 열을 써줘. Y는 `Average ± SD`, 점은 `Rep1`–`Rep3`이고, 축 제목은 `Dose (µM)`와 `Response (a.u.)`야. 크기는 120×80 mm, 글꼴은 Arial Bold로 해줘.
+
+- **그래프** 산점도, 선, 막대, 박스, 바이올린, 히트맵, 막대+점, 선+막대
+- **크기** 85×65, 120×80, 180×100 mm 또는 가로·세로 직접 지정. 기본은 120×80 mm
+- **글꼴·굵기** 기본 Arial Regular. 축 제목 9 pt, 눈금·범례 8 pt. 글자 굵기와 축·데이터 선 두께는 각각 지정 가능. 축과 데이터 선 기본 1.25 pt
+- **색상** 범주형 계열 기본은 [ggsci NPG NRC 10색](https://nanx.me/ggsci/reference/pal_npg.html). 히트맵은 값에 따라 연속 색상 사용
 
 ## What to specify in a request
 
@@ -11,8 +20,8 @@ Give the displayed X and Y titles and units when they differ from the file heade
 | Plot | Required information |
 |---|---|
 | Scatter, line | X and Y columns. Provide the Y column and label for each additional series. |
-| Bar | X groups, average and SD columns. For a known singlicate, say that each bar is one observation. |
-| Bar + scatter | Bar inputs and the replicate columns. Each bar and its replicates use the same X group. |
+| Bar | X groups and average/SD columns, or raw measurements with a request to compute mean and sample SD. For a known singlicate, say that each bar is one observation. |
+| Bar + scatter | Bar inputs and the replicate columns or raw replicate range. Each bar and its replicates use the same X group. |
 | Line + bar | Shared X, line Y, bar average and SD. Specify axis assignments when units differ. |
 | Box, violin | X groups and individual Y measurements, one value per row. |
 | Heatmap | Row labels, column labels, and values. Supply a matrix or long table. |
@@ -53,7 +62,20 @@ python3 research-figure/scripts/render_figure.py plot input.json --match-width p
 
 For a CSV source, use `{"file":"data.csv"}`. Set `"header":false` for a headerless table and refer to Excel columns by `@<letter>` or CSV columns by `"1"`, `"2"`, and so forth. Excel formula cells use the value saved in the workbook. If that value is missing, provide a saved calculation or paste the values into the specified cells.
 
+### Excel layouts
+
+| Layout | Map it in the recipe |
+|---|---|
+| One row per category with multiple series in columns | Select one range and map each series to its own mean, SD, and replicate columns. |
+| One row per raw measurement with a series column | Give each series a source alias for the same range and set `where` to its exact label. |
+| Summary and raw readings in separate sheets or blocks | Define a source for each range. Join raw points to summary bars by X using `replicate_data`. |
+| Merged or stacked headers with repeated names | Start the range on the last header row. Use physical column letters such as `@E` to disambiguate repeated headers. |
+| Categories in columns and measurements in rows | Set `"transpose":true` on the selected range, then map the transposed column headers by name. |
+
+For a tidy raw table, a source can use `"where":{"Treatment":"Control"}`. A layer such as `{"kind":"bar","source":"control","y":"Response","aggregation":"mean_sd"}` uses the sample SD and shows the raw points. Each bar needs at least two observations for this mode. Set `"show_points":false` for bars and error bars alone. For supplied means and SD with a separate raw table, use `"replicate_data":{"source":"control-raw","x":"Dose","y":"Response"}` on the bar layer. The raw and summary ranges must contain the same X groups for that series.
+
 - **Layers** use `kind`, `y`, and optionally `label`, `source`, `x`, `axis`, `color`, `marker`, and `linestyle`. A bar takes `error` for the SD column and `replicates` for replicate columns in the same rows. The X tick centers the bar or the group of bar positions. Replicate dots default to 4 pt in diameter and sit 1 pt from the right edge, spreading rightward as needed. Set `bar_replicate_diameter_pt` and `bar_replicate_gap_pt` in style overrides to adjust them. A box accepts `whisker_iqr`; a violin and a line accept `show_points`.
+- **Bar spacing** defaults to 82% group width and 6% of the series slot as the base gap. Set `bar_group_width` and `bar_slot_gap` in style overrides to adjust either. Bars with individual measurements reserve additional space for the points.
 - **Editable bars** are individual SVG paths with geometry trimmed at the plot boundaries. Select a bar directly in Illustrator to change its shape, fill, or stroke.
 - **Axes** use `figure.x` and an ordered `figure.y_axes` list. Use `label` for the confirmed title and unit on each axis. Give each Y axis an `id`. The first is left. Up to three additional axes are right, moving outward in list order. Use `scale`, `limits`, `ticks`, `step`, or `cross_at` as needed. Category X uses input order unless `order` is given. Numeric X and dates retain their actual spacing.
 - **Heatmap** uses one layer. For a matrix specify `rows` and `columns`. For a long table specify `x`, `y`, and `value`. Optional settings include `cmap`, `center`, `color_limits`, `annotations` and `color_label`.
