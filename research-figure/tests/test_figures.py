@@ -219,11 +219,12 @@ class ResearchFigureTests(unittest.TestCase):
         spec["style"] = {"library": "../shared-styles", "personal": "lab", "paper": "paper-a"}
         spec.pop("analysis")
         recipe.write_text(json.dumps(spec))
-        output = self.path / "exports" / "figures" / "styled.svg"
+        output = self.path / "exports" / "figures" / "manuscript" / "styled.svg"
         run("plot", recipe, "--output", output)
-        settings = output.with_suffix(".settings.json")
+        settings = self.path / "exports" / "figure-settings" / "manuscript" / "styled.settings.json"
         saved = json.loads(settings.read_text())
-        self.assertEqual(saved["style"]["library"], "../../shared-styles")
+        self.assertFalse(output.with_suffix(".settings.json").exists())
+        self.assertEqual(saved["style"]["library"], "../../../shared-styles")
         self.assertEqual(saved["resolved_style"]["frame"], "open")
         self.assertEqual(saved["resolved_style"]["tick_font_pt"], 9)
         self.assertIn("#5d4677", output.read_text())
@@ -235,6 +236,8 @@ class ResearchFigureTests(unittest.TestCase):
         run("save-style", draft, "--scope", "paper", "--name", "paper-a", "--style-library", alternate)
         replay = self.path / "replay.svg"
         run("plot", settings, "--output", replay)
+        self.assertIn("#5d4677", replay.read_text())
+        run("plot", replay.with_suffix(".settings.json"), "--output", replay)
         self.assertIn("#5d4677", replay.read_text())
         run("plot", settings, "--output", replay, "--refresh-style")
         self.assertIn("#5d4677", replay.read_text())
@@ -252,10 +255,13 @@ class ResearchFigureTests(unittest.TestCase):
 
     def test_excel_workflow_and_style_changes(self):
         recipe = generate(self.path)
-        svg = self.path / "figure.svg"
+        figures = self.path / "figures"
+        settings_dir = self.path / "figure-settings"
+        svg = figures / "figure.svg"
+        settings = settings_dir / "figure.settings.json"
         with patch.object(sys, "argv", ["render_figure", "plot", str(recipe), "--output", str(svg)]):
             main()
-        results = load_workbook(self.path / "figure.stats.xlsx", read_only=True)
+        results = load_workbook(figures / "figure.stats.xlsx", read_only=True)
         self.addCleanup(results.close)
         rows = list(results["Tests"].values)
         self.assertAlmostEqual(rows[1][5], -math.sqrt(75))
@@ -294,18 +300,18 @@ class ResearchFigureTests(unittest.TestCase):
         self.assertEqual(recovered, {"series:526573706f6e7365": "#147261"})
         self.assertFalse(review)
         self.assertGreater(count, 5)
-        with patch.object(sys, "argv", ["render_figure", "plot", str(svg.with_suffix(".settings.json")),
-                                       "--match-width", str(svg.with_suffix(".settings.json")),
-                                       "--output", str(self.path / "repeat.svg")]):
+        with patch.object(sys, "argv", ["render_figure", "plot", str(settings),
+                                       "--match-width", str(settings),
+                                       "--output", str(figures / "repeat.svg")]):
             main()
-        self.assertEqual(svg.read_bytes(), (self.path / "repeat.svg").read_bytes())
+        self.assertEqual(svg.read_bytes(), (figures / "repeat.svg").read_bytes())
         shutil.copyfile(self.path / "synthetic-input.xlsx", self.path / "new.xlsx")
-        with patch.object(sys, "argv", ["render_figure", "plot", str(svg.with_suffix(".settings.json")),
+        with patch.object(sys, "argv", ["render_figure", "plot", str(settings),
                                        "--data", str(self.path / "new.xlsx"),
-                                       "--output", str(self.path / "next.svg")]):
+                                       "--output", str(figures / "next.svg")]):
             main()
-        replay = json.loads((self.path / "next.settings.json").read_text())
-        self.assertEqual({source["file"] for source in replay["sources"].values()}, {"new.xlsx"})
+        replay = json.loads((settings_dir / "next.settings.json").read_text())
+        self.assertEqual({source["file"] for source in replay["sources"].values()}, {"../new.xlsx"})
 
     def test_anova_exports_all_pairs_or_control_pairs(self):
         recipe = generate(self.path)

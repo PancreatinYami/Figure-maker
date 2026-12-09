@@ -33,7 +33,7 @@
 
 입력 데이터의 경로는 JSON 설정 파일이 있는 폴더를 기준으로 작성하세요. Excel의 R열처럼 열 위치를 직접 지정할 때는 `@R`을 사용합니다. 열 문자로 지정하면 해당 열의 머리글이 비어 있어도 됩니다.
 
-아래 명령은 스킬을 `.agents/skills/research-figure/`에 설치한 그래프 작업 상위 폴더에서 실행하는 예입니다.
+아래 명령은 스킬을 `.agents/skills/research-figure/`에 설치한 그래프 작업 상위 폴더에서 실행하는 예입니다. `figures/figure.svg`로 출력하면 그림별 설정은 `figure-settings/figure.settings.json`에 저장됩니다. `figures/paper-a/figure.svg`처럼 하위 폴더를 쓰면 설정 폴더에도 `paper-a/`가 생깁니다. `figures/` 밖을 출력 경로로 지정하면 설정은 SVG 옆에 저장됩니다. 렌더러는 저장된 설정의 데이터와 스타일 라이브러리 경로를 해당 JSON의 위치에 맞춰 기록합니다.
 
 ```json
 {
@@ -52,9 +52,9 @@
 ```
 
 ```sh
-python3 .agents/skills/research-figure/scripts/render_figure.py plot input.json --output figure.svg
-python3 .agents/skills/research-figure/scripts/render_figure.py plot figure.settings.json --data new.xlsx --output next.svg
-python3 .agents/skills/research-figure/scripts/render_figure.py plot input.json --match-width previous.settings.json --output aligned.svg
+python3 .agents/skills/research-figure/scripts/render_figure.py plot input.json --output figures/figure.svg
+python3 .agents/skills/research-figure/scripts/render_figure.py plot figure-settings/figure.settings.json --data new.xlsx --output figures/next.svg
+python3 .agents/skills/research-figure/scripts/render_figure.py plot input.json --match-width figure-settings/figure.settings.json --output figures/aligned.svg
 ```
 
 `--data new.xlsx`를 사용하면 기본 데이터 원본과 같은 Excel 파일을 참조하던 모든 범위에 새 파일을 적용합니다. 이름이 `raw`인 원본만 바꾸려면 `--data raw=other.xlsx`를 사용하세요.
@@ -74,13 +74,14 @@ CSV는 `{"file":"data.csv"}`로 지정합니다. 머리글이 없는 표는 `"he
 한 행에 측정값 하나가 있는 원자료는 원본에서 `"where":{"Treatment":"Control"}`처럼 계열을 선택할 수 있습니다. `{"kind":"bar","source":"control","y":"Response","aggregation":"mean_sd"}`처럼 설정하면 표본 SD와 원자료 점을 표시합니다. 이 방식은 막대마다 측정값이 두 개 이상 필요합니다. 막대와 오차 막대만 그리려면 `"show_points":false`로 설정하세요. 평균·SD를 제공하고 원자료가 별도 표에 있다면 막대 레이어에 `"replicate_data":{"source":"control-raw","x":"Dose","y":"Response"}`를 지정하세요. 해당 계열의 원자료와 요약값 범위에는 같은 X 그룹이 들어 있어야 합니다.
 
 - **레이어**는 `kind`, `y`로 지정하고 필요에 따라 `label`, `source`, `x`, `axis`, `color`, `marker`, `linestyle`을 추가합니다. 막대는 SD 열을 `error`에, 같은 행의 반복 측정 열을 `replicates`에 지정합니다. X축 눈금은 막대 또는 그룹 막대의 중심에 맞춥니다. 반복점의 기본 지름은 4 pt이고 막대 오른쪽 가장자리에서 1 pt 떨어진 곳에 표시합니다. 필요한 경우 점을 오른쪽으로 벌립니다. 스타일에서 `bar_replicate_diameter_pt`와 `bar_replicate_gap_pt`로 조정할 수 있습니다. 상자 그림은 `whisker_iqr`를 지원하고, 바이올린과 선 그래프는 `show_points`로 점을 표시할 수 있습니다.
-- **막대 간격**은 기본 그룹 폭이 82%이며, 그룹 내 각 계열에 배정한 폭의 6%를 기본 간격으로 둡니다. 스타일에서 `bar_group_width`와 `bar_slot_gap`으로 조정합니다. 반복 측정값이 연결된 막대는 점을 위한 공간을 추가로 확보합니다.
+- **막대 간격**은 기본 그룹 폭이 90%이며, 그룹 내 각 계열에 배정한 폭의 4%를 기본 간격으로 둡니다. 스타일에서 `bar_group_width`와 `bar_slot_gap`으로 조정합니다. 반복점이 있는 막대는 `bar_replicate_slot`으로 점 공간을 조절합니다. 한 그룹에 막대가 많으면 그룹 폭을 먼저 넓혀보고, 막대 사이에 점과 점의 테두리가 들어가는지 확인하세요.
 - **막대 편집**은 Illustrator에서 개별 SVG 경로를 선택해 모양, 채우기, 테두리를 바꾸면 됩니다. 축 범위 밖의 부분은 경계에서 자릅니다.
 - **축**은 `figure.x`와 순서가 있는 `figure.y_axes` 목록으로 지정합니다. 확인한 축 제목과 단위는 `label`에 적고, 각 Y축에 `id`를 부여합니다. 첫 Y축은 왼쪽에 놓이며, 오른쪽에는 목록 순서대로 최대 세 개를 안쪽부터 배치합니다. 필요에 따라 `scale`, `limits`, `ticks`, `step`, `cross_at`을 지정하세요. 범주형 X의 순서는 `order`로 정할 수 있으며, 기본은 입력 순서입니다. 숫자와 날짜는 값의 차이에 비례하는 간격으로 표시합니다.
 - **히트맵**은 레이어 하나를 사용합니다. 행렬은 `rows`와 `columns`, 긴 형식 표는 `x`, `y`, `value`를 지정합니다. `cmap`, `center`, `color_limits`, `annotations`, `color_label`도 설정할 수 있습니다.
 - **그림 크기**는 `compact`(85 × 65 mm), `standard`(120 × 80 mm), `wide`(180 × 100 mm) 중에서 선택하거나 `[width_mm,height_mm]`로 지정합니다. 이전 그림과 가로폭만 맞출 때는 `--match-width`, 높이만 맞출 때는 `--match-height`를 사용하세요. 크기를 맞출 때도 제목, 눈금, 기호에는 지정된 pt 크기를 적용합니다.
 - **스타일**은 `preset`, 개인 스타일 이름 `personal`, 논문 스타일 이름 `paper`, 그림별 조정값 `overrides`로 설정합니다. 기본 제공 프리셋은 `grouped-open`, `bar-reference`, `dual-y-replicates`, `fold-change-box`, `comparison-scatter`, `log-value-scatter`, `diverging-heatmap`입니다. 재현할 수 있도록 실제 적용된 스타일을 JSON 설정에 저장합니다.
 - **글꼴과 글자 크기**는 글꼴을 `font`, 굵기를 `font_weight`로 지정합니다. 제목은 `axis_font_pt`, 눈금과 히트맵 셀 숫자는 `tick_font_pt`, 범례는 `legend_font_pt`로 설정합니다. 과학적 표기법의 배율처럼 기타 표기에 쓰는 글자 크기는 `font_size_pt`로 지정합니다.
+- **산점도 점 크기**는 기본 산점도 프리셋에서 4.25 pt입니다. `point_diameter_pt`로 조정할 수 있습니다.
 
 ## 통계 검정과 결과 Excel
 
@@ -127,7 +128,7 @@ t-검정과 상관분석은 기본적으로 양측 검정을 사용합니다. �
 
 스타일 지정이 없는 새 그림은 스킬의 내장 기본값으로 그립니다. 기본 막대 프레임은 사방이 닫힌 박스형입니다. 이전 그림, SVG, 설정 파일이나 프리셋의 스타일을 쓰려면 참고 대상을 지정하거나 저장된 설정으로 재생성을 요청하세요. 상위 폴더의 Excel 파일명이나 시트·셀 범위가 같아도 스타일은 명시적으로 지정한 자료에서만 가져옵니다. 어떤 참조를 뜻하는지 모호하면 적용 전에 확인합니다. 가로폭이나 높이만 맞춰달라는 요청은 지정한 치수에만 적용합니다.
 
-개인·논문 스타일을 이름으로 선택하면 그래프 작업 상위 폴더의 `figure-styles/`에서 찾습니다. 개인 스타일은 `<library>/personal/<name>.json`, 논문 스타일은 `<library>/paper/<name>.json`에 저장합니다. 명령줄에서 라이브러리를 지정하지 않으면 스킬 폴더의 `styles/`에서 선택한 이름을 찾습니다. 작업 폴더의 라이브러리나 외부 공용 라이브러리는 `style.library`로 지정하세요. 아래는 JSON 파일도 작업 상위 폴더에 있을 때의 예입니다.
+개인·논문 스타일을 이름으로 선택하면 그래프 작업 상위 폴더에서 `figures/`, `figure-settings/`와 나란히 놓인 `figure-styles/`를 사용합니다. 개인 스타일은 `<library>/personal/<name>.json`, 논문 스타일은 `<library>/paper/<name>.json`에 저장합니다. 명령줄에서 라이브러리를 지정하지 않으면 스킬 폴더의 `styles/`에서 선택한 이름을 찾습니다. 작업 폴더의 라이브러리나 여러 프로젝트가 공유하는 상위 폴더의 라이브러리는 `style.library`로 지정하세요. 아래는 JSON 파일도 작업 상위 폴더에 있을 때의 예입니다.
 
 ```json
 {

@@ -24,6 +24,8 @@ Codex에서 작업 폴더를 열고 `$research-figure`를 입력하세요. 스�
 
 산점도, 선, 막대, 상자, 바이올린, 히트맵과 막대+점, 선+막대를 지원합니다. 기본 글꼴은 Arial Regular이고, 축 제목은 10 pt, 눈금과 범례는 9 pt입니다.
 
+완성 SVG는 `figures/`에, 그림별 재생성 설정은 `figure-settings/`에 저장됩니다. 같은 프로젝트에서 추가로 그리면 두 폴더를 계속 사용합니다.
+
 ## 참고 이미지와 내 스타일 두기
 
 그래프 작업 상위 폴더에 `figure-references/`와 `figure-styles/`를 나란히 만드세요.
@@ -31,6 +33,8 @@ Codex에서 작업 폴더를 열고 `$research-figure`를 입력하세요. 스�
 ```text
 내-그래프-작업/
 ├── data.xlsx
+├── figures/
+├── figure-settings/
 ├── figure-references/
 │   └── example.png
 └── figure-styles/
@@ -40,6 +44,8 @@ Codex에서 작업 폴더를 열고 `$research-figure`를 입력하세요. 스�
 ```
 
 `figure-references/`에 참고 이미지나 SVG를 넣고 “`example.png`를 참고해서 논문 스타일 `paper-a`를 만들어줘”라고 요청하세요. 스킬이 색상·테두리·범례 위치 등을 `figure-styles/paper/paper-a.json`에 저장합니다. 개인 스타일은 `figure-styles/personal/`에 들어갑니다. 이후에는 “논문 스타일 `paper-a`로 그려줘”라고 지정하면 됩니다.
+
+여러 프로젝트에 같은 스타일을 쓰려면 더 상위 폴더의 공용 `figure-styles/` 경로를 지정하세요.
 
 다른 프로젝트에서 사용하려면 `research-figure/` 폴더 전체를 그 프로젝트의 `.agents/skills/research-figure/`에 두세요.
 

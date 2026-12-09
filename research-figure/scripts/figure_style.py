@@ -18,7 +18,7 @@ BASE = {
     "grid": False, "line_pt": 1.25, "point_diameter_pt": 3.5, "replicate_diameter_pt": 2.5,
     "point_edge_pt": 0.5, "point_edge_color": "#000000", "replicate_fill": "#ffffff",
     "bar_edge_pt": 1.25, "box_edge_pt": 1.25, "bar_edge_color": "#000000",
-    "bar_group_width": 0.82, "bar_slot_gap": 0.06, "bar_replicate_slot": 0.27,
+    "bar_group_width": 0.90, "bar_slot_gap": 0.04, "bar_replicate_slot": 0.27,
     "bar_replicate_diameter_pt": 4, "bar_replicate_gap_pt": 1,
     "error_pt": 1, "error_cap_pt": 4, "axis_padding": 0.05, "axis_gap_pt": 9,
     "canvas_pad_pt": 3, "label_pad_pt": 4, "legend": "auto", "legend_location": "best",
@@ -29,7 +29,7 @@ BASE = {
     "heatmap_annotations": "auto", "heatmap_cell_edge_pt": 0,
 }
 BUILTINS = {
-    "scatter": {},
+    "scatter": {"point_diameter_pt": 4.25},
     "line": {},
     "bar": {},
     "bar-scatter": {},

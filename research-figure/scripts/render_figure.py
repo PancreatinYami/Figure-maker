@@ -87,6 +87,9 @@ def run_plot(args):
     if output.suffix.lower() != ".svg":
         raise ValueError("--output must be an .svg file")
     settings = output.with_suffix(".settings.json")
+    figures_dir = next((parent for parent in output.parents if parent.name == "figures"), None)
+    if figures_dir is not None:
+        settings = (figures_dir.with_name("figure-settings") / settings.relative_to(figures_dir)).resolve()
     analysis = recipe.get("analysis", [])
     stats_output = Path(args.stats_output).resolve() if args.stats_output else (
         output.with_suffix(".stats.xlsx") if analysis else None)
@@ -100,9 +103,9 @@ def run_plot(args):
     recipe["resolved_style"] = style
     figure["size"] = size
     for source in sources.values():
-        source["file"] = os.path.relpath((base / source["file"]).resolve(), output.parent)
+        source["file"] = os.path.relpath((base / source["file"]).resolve(), settings.parent)
     if library is not None:
-        recipe.setdefault("style", {})["library"] = os.path.relpath(library, output.parent)
+        recipe.setdefault("style", {})["library"] = os.path.relpath(library, settings.parent)
     for destination in destinations:
         destination.parent.mkdir(parents=True, exist_ok=True)
     # Prepare every result before replacing any existing output.
