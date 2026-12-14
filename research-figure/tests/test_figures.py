@@ -77,7 +77,7 @@ class ResearchFigureTests(unittest.TestCase):
         root = self.svg("legend-colors", layers, table)
         lines = [node for node in root.iter() if node.get("id", "").startswith("rf-line-")]
         self.assertEqual(len({node.get("id") for node in lines}), len(layers))
-        expected = [NPG_COLORS[0], NPG_COLORS[0], "#364050", *NPG_COLORS[2:], "#88359a", "#364050"]
+        expected = [NPG_COLORS[0], NPG_COLORS[0], "#364050", *NPG_COLORS[2:], "#9040a0", "#364050"]
         for node, color in zip(lines, expected):
             self.assertIn(f"stroke: {color}", node.find(tag("path")).get("style"))
 

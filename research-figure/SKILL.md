@@ -29,7 +29,7 @@ Keep bars within each X group close together. In dense grouped bar figures with 
 
 Use the built-in defaults for a new figure with no style request. The default bar frame is a closed box. Use a previous figure, SVG, settings file, or preset as a style source only when the user specifies the reference or asks to regenerate from saved settings. Treat matching Excel filenames, sheets, and cell ranges in the project or its parent folders as data context. If the requested reference is ambiguous, confirm it before applying it. If the user asks to match only a dimension, copy that dimension alone.
 
-Use one color per legend label. For related plots requested together, share a single `series_colors` mapping so a series keeps its color when the legend order or subset changes. The default palette uses the ten NPG colors followed by purple `#88359A`.
+Use one color per legend label. For related plots requested together, share a single `series_colors` mapping so a series keeps its color when the legend order or subset changes. The default palette uses the ten NPG colors followed by purple `#9040A0`.
 
 For independent two-group t-tests, assume within-group normality. Choose Student's pooled test when equal population variances are justified and Welch's when group variances may differ. For classical one-way ANOVA with independent observations, within-group normality, and equal variances, run the requested `post_hoc` method. Use Tukey for all group pairs or Dunnett for treatment-versus-control comparisons. Confirm the control group when it is unclear.
 
