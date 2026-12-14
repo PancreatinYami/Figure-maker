@@ -22,7 +22,7 @@ BASE = {
     "bar_replicate_diameter_pt": 4, "bar_replicate_gap_pt": 1,
     "error_pt": 1, "error_cap_pt": 4, "axis_padding": 0.05, "axis_gap_pt": 9,
     "canvas_pad_pt": 3, "label_pad_pt": 4, "legend": "auto", "legend_location": "best",
-    "background": "none", "palette": NPG_COLORS,
+    "background": "none", "palette": [*NPG_COLORS, "#88359a"],
     "series_colors": {}, "series_markers": {}, "series_linestyles": {},
     "violin_bandwidth": "scott", "whisker_iqr": 1.5, "outlier_marker": "D",
     "missing_cell_color": "#ededed", "sequential_cmap": "viridis", "diverging_cmap": "RdBu_r",

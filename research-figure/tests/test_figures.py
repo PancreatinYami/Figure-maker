@@ -17,7 +17,7 @@ from figure_data import Table
 from excel_layouts import generate_layouts, measurements
 from figure_plot import render_cartesian, render_figure
 from figure_stats import run_tests
-from figure_style import BASE
+from figure_style import BASE, NPG_COLORS
 from figure_svg import SVG, learn_overrides, tag
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
@@ -68,6 +68,18 @@ class ResearchFigureTests(unittest.TestCase):
                                   {"kind": "bar", "y": "Y", "error": "Error"}], table,
                         {"y_axes": [{"id": "main"}, {"id": "secondary", "label": "Secondary value"}]})
         self.assertIn("Secondary value", "".join(root.itertext()))
+
+    def test_legend_labels_share_colors_and_use_purple_after_npg(self):
+        table = Table(("X", "Y"), [("A", 1), ("B", 2)], 2, 1, "synthetic")
+        labels = [f"Group {i}" for i in (0, 0, *range(1, 11), 1)]
+        layers = [{"kind": "line", "y": "Y", "label": label} for label in labels]
+        layers[-1]["color"] = "#364050"
+        root = self.svg("legend-colors", layers, table)
+        lines = [node for node in root.iter() if node.get("id", "").startswith("rf-line-")]
+        self.assertEqual(len({node.get("id") for node in lines}), len(layers))
+        expected = [NPG_COLORS[0], NPG_COLORS[0], "#364050", *NPG_COLORS[2:], "#88359a", "#364050"]
+        for node, color in zip(lines, expected):
+            self.assertIn(f"stroke: {color}", node.find(tag("path")).get("style"))
 
     def test_distributions_keep_extreme_values(self):
         table = Table(("X", "Y"), [("A", value) for value in (1, 1, 2, 2, 9)] +

@@ -3,7 +3,6 @@
 import math
 from statistics import mean, stdev
 from dataclasses import dataclass
-from itertools import cycle
 from typing import Optional
 
 import matplotlib as mpl
@@ -230,14 +229,32 @@ def layer_name(layer, index):
 
 
 def style_for_layers(layers, style):
+    labels = [layer_name(layer, index) for index, layer in enumerate(layers)]
+    palette = style["palette"]
+    if not palette:
+        raise ValueError("A figure palette needs at least one color")
+    colors = {label: palette[index % len(palette)] for index, label in enumerate(unique(labels))}
+    colors.update(style["series_colors"])
+
+    explicit = {}
+    for layer, label in zip(layers, labels):
+        color = layer.get("color")
+        if color is not None:
+            previous = explicit.setdefault(label, color)
+            if mpl.colors.to_rgba(previous) != mpl.colors.to_rgba(color):
+                raise ValueError(f"Conflicting colors for legend label {label!r}")
+    colors.update(explicit)
+
     result = []
-    for index, (layer, color) in enumerate(zip(layers, cycle(style["palette"]))):
-        label = layer_name(layer, index)
-        color = layer.get("color", style["series_colors"].get(label, color))
+    seen = set()
+    for index, (layer, label) in enumerate(zip(layers, labels)):
         marker = layer.get("marker", style["series_markers"].get(label, MARKERS[index % len(MARKERS)]))
         line = layer.get("linestyle", style["series_linestyles"].get(label, LINESTYLES[index % len(LINESTYLES)]))
         gid = label.encode("utf-8").hex() or "none"
-        result.append((label, color, marker, line, gid))
+        if label in seen:
+            gid = f"{gid}-layer-{index + 1}"
+        seen.add(label)
+        result.append((label, colors[label], marker, line, gid))
     return result
 
 

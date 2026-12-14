@@ -80,6 +80,7 @@ CSV는 `{"file":"data.csv"}`로 지정합니다. 머리글이 없는 표는 `"he
 - **히트맵**은 레이어 하나를 사용합니다. 행렬은 `rows`와 `columns`, 긴 형식 표는 `x`, `y`, `value`를 지정합니다. `cmap`, `center`, `color_limits`, `annotations`, `color_label`도 설정할 수 있습니다.
 - **그림 크기**는 `compact`(85 × 65 mm), `standard`(120 × 80 mm), `wide`(180 × 100 mm) 중에서 선택하거나 `[width_mm,height_mm]`로 지정합니다. 이전 그림과 가로폭만 맞출 때는 `--match-width`, 높이만 맞출 때는 `--match-height`를 사용하세요. 크기를 맞출 때도 제목, 눈금, 기호에는 지정된 pt 크기를 적용합니다.
 - **스타일**은 `preset`, 개인 스타일 이름 `personal`, 논문 스타일 이름 `paper`, 그림별 조정값 `overrides`로 설정합니다. 기본 제공 프리셋은 `grouped-open`, `bar-reference`, `dual-y-replicates`, `fold-change-box`, `comparison-scatter`, `log-value-scatter`, `diverging-heatmap`입니다. 재현할 수 있도록 실제 적용된 스타일을 JSON 설정에 저장합니다.
+- **범례 색상**은 범례 이름이 처음 나오는 순서에 따라 지정합니다. 같은 `label`의 레이어는 한 색을 공유합니다. 기본 NPG 10색 다음에는 보라색 `#88359A`를 배정하고, 이후에는 팔레트 순서대로 다시 사용합니다. 여러 그림의 범례 순서나 계열 구성이 달라도 같은 색을 쓰려면 스타일의 `series_colors`에 범례 이름과 색을 지정해 공유하세요. 레이어의 명시적 `color`는 같은 이름의 계열 전체에 적용됩니다.
 - **글꼴과 글자 크기**는 글꼴을 `font`, 굵기를 `font_weight`로 지정합니다. 제목은 `axis_font_pt`, 눈금과 히트맵 셀 숫자는 `tick_font_pt`, 범례는 `legend_font_pt`로 설정합니다. 과학적 표기법의 배율처럼 기타 표기에 쓰는 글자 크기는 `font_size_pt`로 지정합니다.
 - **산점도 점 크기**는 기본 산점도 프리셋에서 4.25 pt입니다. `point_diameter_pt`로 조정할 수 있습니다.
 
